@@ -54,6 +54,17 @@ game against an interpreter running right beside it. Same memory, same video mem
 
 <br clear="right">
 
+### Isn't there already a remake?
+
+Yep, *Alex Kidd in Miracle World DX* (2021). I bought it, and honestly it just wasn't for me. The new art was a bit
+too cartoony for my taste, and it didn't feel like the game I grew up with. That's just me though, plenty of people
+love it.
+
+I love the original. The way Alex moves, the music, even the way it kills you. So I didn't want to remake it, I
+wanted to keep the real thing and add to it. This is the original game's own code, so it plays exactly like it
+always has. The 40 Year art is how I always pictured a 16-bit Mega Drive version looking, and one button flips you
+back to the 1986 look on the same game. It's my love letter to the one I grew up with.
+
 ## How it was made
 
 This project has taken every spare hour I've had for over two months. I've been at it nearly every day, with more than
