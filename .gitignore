@@ -11,3 +11,5 @@ __pycache__/
 *.GG
 *.pack
 *.pack.id
+/functions/
+.refhit-url

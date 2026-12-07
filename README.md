@@ -68,6 +68,9 @@ shouldn't. The picture shaking for one refresh after a rewind on the motorbike. 
 pictured before and after, fixed, and checked again against the original game so nothing else changed. Every fix keeps
 the old behavior behind a switch too, so I could always flip back and compare.
 
+It's made with the help of AI coding tools, and every build is checked against the original: the recompiled code
+runs side by side with an interpreter of the game's own Z80 code, and the two are compared frame by frame.
+
 It's a labor of love for a game that means a lot to me, and I think it shows. I hope you have as much fun with it
 as I did making it.
 
@@ -728,11 +731,6 @@ build/bin/alexkidd
   moves what it can see. Some screens (going down, the octopus, castles, Janken) don't load enemies early.
 - No save states or rewind in the Arena.
 - The translations are machine-assisted and haven't been reviewed by native speakers yet.
-
-## How it's made
-
-Made with the help of AI coding tools. Every build is checked against the original: the recompiled code runs side by
-side with an interpreter of the game's own Z80 code, and the two are compared frame by frame.
 
 ## Thanks
 

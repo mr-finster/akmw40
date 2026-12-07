@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import argparse, datetime, os, shutil, subprocess, sys
+import argparse, datetime, json, os, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'build', 'site')
@@ -29,6 +29,19 @@ def clear():
                 os.rmdir(full)
 
 
+REFHIT = '''// The page pings /_refhit on its own origin; this passes the reading on server-side.
+const SITE = "akmw40.pages.dev";
+export async function onRequest(ctx) {
+  const url = new URL(ctx.request.url);
+  const res = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+  if (url.hostname !== SITE || !ctx.env.REF_KEY) return res;
+  const q = new URLSearchParams({ s: SITE, r: url.searchParams.get("r") || "", k: ctx.env.REF_KEY });
+  ctx.waitUntil(fetch(%s + q).catch(() => {}));
+  return res;
+}
+'''
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--url', default='https://akmw40.pages.dev')
@@ -53,6 +66,14 @@ def main():
     for f in README_MEDIA:
         shutil.copy(os.path.join(rm, f), os.path.join(OUT, 'readme', f))
     gh = REPO + '/releases/latest/download/'
+    shutil.rmtree(os.path.join(ROOT, 'functions'), ignore_errors=True)
+    ref_file = os.path.join(ROOT, '.refhit-url')
+    ref = os.environ.get('AKMW_REF_URL') or (open(ref_file).read().strip() if os.path.exists(ref_file) else '')
+    if ref:
+        os.makedirs(os.path.join(ROOT, 'functions'), exist_ok=True)
+        open(os.path.join(ROOT, 'functions', '_refhit.js'), 'w').write(REFHIT % json.dumps(ref + '?'))
+    else:
+        print('no .refhit-url (or AKMW_REF_URL): no referrer Function written')
     open(os.path.join(OUT, '_redirects'), 'w').write(''.join(f'/downloads/{f} {gh}{f} 302\n' for f in FILES.values()))
     open(os.path.join(OUT, '404.html'), 'w').write('<!doctype html><meta charset="utf-8"><title>Not found</title>'
         '<p style="font:16px sans-serif;padding:2em">Not found. <a href="/">Alex Kidd in Miracle World: 40 Year Edition</a></p>\n')
