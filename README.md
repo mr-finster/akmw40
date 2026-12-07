@@ -489,7 +489,7 @@ Grab the latest from **[Releases](https://github.com/mr-finster/akmw40/releases/
 | Linux on ARM | `AlexKidd-linux-arm64.tar.gz` | ARM64 (a Raspberry Pi 5, ARM laptops and boards), glibc 2.35+ (Ubuntu 22.04, Debian 12, Raspberry Pi OS bookworm) |
 
 1. Unpack it anywhere you can write to.
-2. Start it. It asks for your ROM once. You can also drop the `.sms` in the `roms` folder next to it, or drag it onto
+2. Start it. It asks for your ROM once. You can also drop the `.sms` (or a `.zip` with it inside) in the `roms` folder next to it, or drag it onto
    the window.
 3. The first start makes the 40 Year art from your ROM (about half a minute). Then you're all set.
 
@@ -728,6 +728,11 @@ build/bin/alexkidd
   moves what it can see. Some screens (going down, the octopus, castles, Janken) don't load enemies early.
 - No save states or rewind in the Arena.
 - The translations are machine-assisted and haven't been reviewed by native speakers yet.
+
+## How it's made
+
+Made with the help of AI coding tools. Every build is checked against the original: the recompiled code runs side by
+side with an interpreter of the game's own Z80 code, and the two are compared frame by frame.
 
 ## Thanks
 

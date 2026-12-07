@@ -23,10 +23,7 @@ SOFTWARE.
 ---
 This licence covers the code in this repository written for this project. It does not cover:
 
-- the game: Virtua Fighter is not included, and its names belong to SEGA;
-- code from or ported from MAME, which stays under MAME's BSD-3-Clause licence with its copyright
-  holders: third_party/mame/ and the files in src/ whose headers say they come from, follow or are
-  ported from MAME (third_party/mame/README.md lists them);
-- the rest of third_party/ (Musashi, ymfm, sljit, the Z80 core, RmlUi, GLM, stb_image) and
-  assets/fonts/ (Barlow Condensed, SIL Open Font License 1.1): each under its own licence, in
-  its folder or at the top of its files.
+- the game: Alex Kidd in Miracle World is not included, and its names belong to SEGA;
+- third_party/akmw, lhsazevedo's disassembly of the game (a submodule, fetched from its own repository);
+- the rest of third_party/, each under its own licence in its folder: the Z80 core (MIT), emu2413 (MIT), puff
+  (zlib) and the Fusion Pixel font (SIL Open Font License 1.1).

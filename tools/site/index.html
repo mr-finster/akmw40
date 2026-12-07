@@ -50,8 +50,8 @@ button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
   visibility:hidden; padding:22px 24px 24px; background:var(--pop-bg); color:var(--pop-muted); font-size:15px; line-height:1.55;
   border:var(--pop-border); box-shadow:var(--pop-ring), 0 0 0 100vmax var(--scrim)}
 .pop.wide{width:min(640px, calc(100vw - 32px))}
-.more .pop{overflow:visible; max-height:none; max-width:calc(100vw - 56px)}
-.more .pop>.pbody{max-height:calc(min(84vh, 700px) - 46px); overflow-y:auto; overscroll-behavior:contain}
+.more .pop,.pop.dl{overflow:visible; max-height:none; max-width:calc(100vw - 56px)}
+.more .pop>.pbody,.pop.dl>.pbody{max-height:calc(min(84vh, 700px) - 46px); overflow-y:auto; overscroll-behavior:contain}
 .px{position:absolute; top:-2px; right:-2px; transform:translate(50%,-50%); width:40px; height:40px; display:grid; place-items:center;
   background:#000; color:#fff; border:0; box-shadow:inset 0 0 0 4px #fff, 0 0 0 4px #000; cursor:pointer;
   font:400 14px/1 "Press Start 2P",ui-monospace,monospace; z-index:2}
@@ -80,8 +80,7 @@ button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
 .pop tr:first-child td{border-top:0}
 .pop td:first-child{font-weight:700; color:var(--pop-ink); padding-right:14px}
 .pop td:last-child{color:var(--pop-muted)}
-.pop.dl{position:absolute; top:calc(100% + 14px); left:50%; transform:translateX(-50%); width:min(360px, calc(100vw - 32px));
-  padding:10px 20px 16px; box-shadow:var(--pop-ring), var(--dl-shadow)}
+.pop.dl{width:min(400px, calc(100vw - 32px)); padding:10px 20px 16px}
 .pop.dl ul li{padding:0; margin:0}
 .pop.dl ul li::before{display:none}
 .pop.dl li a{display:flex; align-items:center; gap:10px; padding:12px 0; font-size:12px; line-height:16px; color:var(--pop-ink);
@@ -247,7 +246,7 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
         <h2><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>Linux and Steam Deck</h2>
         <ol>
           <li>Unpack it on the machine itself with <code>tar xzf</code>. On the Deck, go to Desktop Mode and right-click &gt; Extract &gt; Extract archive here.</li>
-          <li>Put your <code>.sms</code> in <code>AlexKidd/roms</code> and run <b>AlexKidd.sh</b>.</li>
+          <li>Put your <code>.sms</code> (or a <code>.zip</code> with it inside) in <code>AlexKidd/roms</code> and run <b>AlexKidd.sh</b>.</li>
           <li>On Steam Deck, go Steam &gt; Add a Non-Steam Game &gt; Browse, set the file type to All files and pick <code>AlexKidd.sh</code>. Leave Proton off, since it's a native Linux game. Play it in Game Mode with the default Gamepad layout.</li>
         </ol>
         <p><b>Everything stays in the game's folder.</b> Your settings, the quicksave, the 40 Year art and a copy of your ROM, so you can move it around or put it on a USB stick. Delete <code>portable.txt</code> if you'd rather keep them in your user folder.</p>
@@ -287,7 +286,7 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
     <span class="info"><a class="lnk" id="support" href="https://buymeacoffee.com/mrfinster" target="_blank" rel="noopener"><img class="si" src="img/icons/alex.png" alt="" width="18" height="18">Support me</a></span>
   </nav>
   <footer class="notes"><p class="note">An unofficial fan project. The game's own Z80 program is recompiled to native code, checked frame by frame against the original, and remastered around it. No ROMs or game files are included, so you'll need your own copy. It isn't made, approved or supported by Sega. The builds are unsigned, so run them at your own risk.</p>
-  <p class="note">Built on <a href="https://github.com/lhsazevedo/akmw" target="_blank" rel="noopener">lhsazevedo/akmw</a>'s disassembly. Happy 40th, Alex.</p></footer>
+  <p class="note">Built on <a href="https://github.com/lhsazevedo/akmw" target="_blank" rel="noopener">lhsazevedo/akmw</a>'s disassembly, with the help of AI coding tools. Happy 40th, Alex.</p></footer>
 </main>
 </body>
 <dialog id="vid"><button class="x" aria-label="Close">&times;</button>
@@ -322,7 +321,7 @@ document.querySelectorAll('.info').forEach(info => {
     document.dispatchEvent(new CustomEvent('panel', { detail: { open, info } })); });
   pop.addEventListener('click', e => e.stopPropagation());
 });
-document.querySelectorAll('.more .pop').forEach(pop => {
+document.querySelectorAll('.more .pop, .pop.dl').forEach(pop => {
   const x = document.createElement('button'); x.className = 'px'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = 'X';
   x.addEventListener('click', e => { e.stopPropagation(); const o = pop.closest('.info'); closeAll(); trig(o).focus(); });
   const body = document.createElement('div'); body.className = 'pbody';
