@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alex Kidd in Miracle World: 40 Year Edition</title>
+<meta name="description" content="Alex Kidd in Miracle World (Sega Master System, 1986) recompiled to run natively on Windows, Mac, Linux and the Steam Deck, and remastered for his 40th birthday with redrawn 16-bit art, widescreen, FM music, rewind and fast forward, Miracle Run, a four-player Arena and 13 languages. Just bring your own ROM.">
+<meta property="og:title" content="Alex Kidd in Miracle World: 40 Year Edition">
+<meta property="og:site_name" content="Alex Kidd in Miracle World: 40 Year Edition">
+<meta property="og:description" content="The 1986 Master System classic, recompiled to run natively on your computer and remastered for his 40th birthday. Redrawn 16-bit art, widescreen up to 32:9, FM music, rewind and fast forward, Miracle Run, a four-player Arena and 13 languages.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="%SITE_URL%/">
+<meta property="og:image" content="%SITE_URL%/media/og.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="Alex Kidd in Miracle World: 40 Year Edition. Celebrate 40 years at akmw40.pages.dev">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="%SITE_URL%/media/og.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Alex Kidd in Miracle World: 40 Year Edition","alternateName":"AKMW40","url":"%SITE_URL%/"}</script>
+<meta name="theme-color" content="#0050F0">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="img/icon-64.png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="preload" as="image" href="readme/art-flip.gif">
+<link rel="preload" as="image" href="img/lockup.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700;800&family=Press+Start+2P&display=swap">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{overflow-x:hidden; -webkit-text-size-adjust:100%}
+html,body,button,a{touch-action:manipulation}
+body{overflow-x:hidden; min-height:100vh; font:17px/1.6 "Albert Sans",-apple-system,"Segoe UI",system-ui,sans-serif;
+  color:var(--ink); background:var(--bg)}
+button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
+.si{width:18px; height:18px; image-rendering:pixelated; flex:none; vertical-align:-3px}
+.ico{flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.os{width:1.05em; height:1.05em; fill:currentColor; flex:none}
+.pix,.lnk,.get,.ver,.pop h2,.pop.dl li a{font-family:"Press Start 2P",ui-monospace,monospace; font-weight:400;
+  text-transform:uppercase; letter-spacing:0; -webkit-font-smoothing:none; -moz-osx-font-smoothing:auto}
+.lnk,.get{display:inline-flex; align-items:center; gap:8px; text-decoration:none; white-space:nowrap}
+:focus-visible{outline:3px solid var(--focus); outline-offset:3px}
+#bmc-wbtn{display:none!important}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+
+.info{position:relative}
+.pop{position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px, calc(100vw - 32px));
+  max-height:min(84vh, 700px); overflow-y:auto; overscroll-behavior:contain; z-index:60; text-align:left;
+  visibility:hidden; padding:22px 24px 24px; background:var(--pop-bg); color:var(--pop-muted); font-size:15px; line-height:1.55;
+  border:var(--pop-border); box-shadow:var(--pop-ring), 0 0 0 100vmax var(--scrim)}
+.pop.wide{width:min(640px, calc(100vw - 32px))}
+.more .pop{overflow:visible; max-height:none; max-width:calc(100vw - 56px)}
+.more .pop>.pbody{max-height:calc(min(84vh, 700px) - 46px); overflow-y:auto; overscroll-behavior:contain}
+.px{position:absolute; top:-2px; right:-2px; transform:translate(50%,-50%); width:40px; height:40px; display:grid; place-items:center;
+  background:#000; color:#fff; border:0; box-shadow:inset 0 0 0 4px #fff, 0 0 0 4px #000; cursor:pointer;
+  font:400 14px/1 "Press Start 2P",ui-monospace,monospace; z-index:2}
+.px:hover,.px:focus-visible{background:#F8D020; color:#000; box-shadow:inset 0 0 0 3px #000, 4px 4px 0 rgba(0,0,0,.35); outline:none}
+.px:active{transform:translate(calc(50% + 2px),calc(-50% + 2px))}
+.info.open > .pop{visibility:visible}
+.pop h2{font-size:12px; line-height:18px; color:var(--pop-head); margin:24px 0 12px}
+.pop h2:first-child{margin-top:0}
+.pop h2 .os{vertical-align:-3px; margin-right:10px}
+.pop p{color:var(--pop-muted)}
+.pop p+p{margin-top:9px}
+.pop ul+p{margin-top:14px}
+.pop p+ul{margin-top:8px}
+.pop ul,.pop ol{list-style:none; color:var(--pop-muted)}
+.pop li{position:relative; padding-left:22px; margin-top:10px}
+.pop li:first-child{margin-top:0}
+.pop ul li::before{content:""; position:absolute; left:3px; top:.55em; width:6px; height:6px; background:var(--pop-head)}
+.pop ol{counter-reset:n}
+.pop ol li{padding-left:28px; counter-increment:n}
+.pop ol li::before{content:counter(n); position:absolute; left:0; top:.3em; font:10px/1.4 "Press Start 2P",monospace; color:var(--pop-head)}
+.pop b{color:var(--pop-ink)}
+.pop a{color:var(--pop-ink); text-decoration:underline; text-underline-offset:3px}
+.pop code{font:500 .84em ui-monospace,"SF Mono",Menlo,Consolas,monospace; color:var(--pop-ink); background:var(--code-bg); padding:1px 5px}
+.pop table{width:100%; border-collapse:collapse; font-size:14.5px; line-height:1.45}
+.pop td{padding:8px 0; vertical-align:top; border-top:1px solid var(--rule)}
+.pop tr:first-child td{border-top:0}
+.pop td:first-child{font-weight:700; color:var(--pop-ink); padding-right:14px}
+.pop td:last-child{color:var(--pop-muted)}
+.pop.dl{position:absolute; top:calc(100% + 14px); left:50%; transform:translateX(-50%); width:min(360px, calc(100vw - 32px));
+  padding:10px 20px 16px; box-shadow:var(--pop-ring), var(--dl-shadow)}
+.pop.dl ul li{padding:0; margin:0}
+.pop.dl ul li::before{display:none}
+.pop.dl li a{display:flex; align-items:center; gap:10px; padding:12px 0; font-size:12px; line-height:16px; color:var(--pop-ink);
+  text-decoration:none; border-bottom:1px solid var(--rule)}
+.pop.dl li:last-child a{border-bottom:0}
+.pop.dl li a:hover,.pop.dl li.here a{color:var(--pop-head)}
+.pop.dl li a small{margin-left:auto; padding-left:10px; font:600 12px/1.3 "Albert Sans",system-ui,sans-serif; text-transform:none;
+  color:var(--pop-dim); text-align:right}
+.pop.dl p{margin-top:10px; font-size:13px}
+.ports{position:absolute; top:14px; right:16px; z-index:40; text-align:left}
+.ports .pop{position:absolute; top:calc(100% + 10px); left:auto; right:0; transform:none; width:min(340px, calc(100vw - 32px));
+  padding:6px 0; box-shadow:var(--pop-ring), var(--dl-shadow)}
+.ports .chev{width:10px; height:10px; flex:none}
+.ports .info.open .chev{transform:rotate(180deg)}
+.plist li{padding:0!important; margin:0!important}
+.plist li::before{display:none!important}
+.plist a,.plist .prow{display:flex; align-items:center; gap:12px; padding:9px 16px; color:var(--pop-muted); text-decoration:none!important;
+  font-size:13.5px; line-height:1.35}
+.plist a:hover,.plist a:focus-visible{background:var(--rule); outline:none}
+.plist img{width:40px; height:40px; flex:none}
+.plist b{display:block; font-size:15px; color:var(--pop-ink)}
+dialog{margin:auto; border:0; padding:0; background:transparent; width:100%;
+  max-width:min(1700px, calc(100vw - 32px), calc((100vh - 150px) * 16 / 9)); overflow:visible}
+dialog::backdrop{background:rgba(2,3,12,.92)}
+dialog video{display:block; width:100%; height:auto; background:#000}
+.yt{position:relative; width:100%; aspect-ratio:16/9; overflow:hidden; background:#000; box-shadow:0 0 0 3px #fff}
+.yt iframe,.yt video{position:absolute; inset:0; width:100%; height:100%; border:0}
+.ytlink{display:block; width:max-content; margin:16px auto 0; font-size:14px; color:rgba(255,255,255,.7); text-decoration:none}
+.ytlink:hover{color:#fff}
+dialog .x{position:absolute; top:-50px; right:0; width:38px; height:38px; cursor:pointer; background:#000; color:#fff;
+  box-shadow:inset 0 0 0 3px #fff; font:400 14px/38px "Press Start 2P",monospace}
+dialog .x:hover{color:#F8D020; box-shadow:inset 0 0 0 3px #F8D020}
+@media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none!important; transition:none!important} }
+
+:root{--bg:transparent; --ink:#fff; --focus:#F8D020;
+  --pop-bg:#000; --pop-ink:#fff; --pop-muted:#D8D8E4; --pop-dim:#A8A8BC; --pop-head:#F8D020;
+  --pop-border:4px solid #fff; --pop-ring:0 0 0 4px #000; --scrim:rgba(0,0,20,.7); --dl-shadow:10px 10px 0 4px rgba(0,0,0,.5);
+  --code-bg:#1C1C2C; --rule:rgba(255,255,255,.16); color-scheme:dark}
+html{background:#0050F0}
+body{position:relative}
+.world{position:absolute; inset:0; overflow:hidden; z-index:-1; background:linear-gradient(#0050F0 0 13%, #0A5DF6 13% 25%, #1A6BF9 25% 36%, #2F7CFB 36% 47%, #4A8FF8 47% 58%, #6AA3F5 58% 69%, #8CB8F4 69% 80%, #AFCEF5 80% 100%)}
+.cl{position:absolute; left:var(--cx); top:var(--cy); width:108px; height:54px; background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 18 9%22 width=%2218%22 height=%229%22 shape-rendering=%22crispEdges%22%3E%3Crect x=%225%22 y=%220%22 width=%224%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%223%22 y=%221%22 width=%222%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%225%22 y=%221%22 width=%224%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%229%22 y=%221%22 width=%222%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%2212%22 y=%221%22 width=%223%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%222%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%223%22 y=%222%22 width=%228%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2211%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%2212%22 y=%222%22 width=%223%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2215%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%221%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%222%22 y=%223%22 width=%2214%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2216%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%220%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%221%22 y=%224%22 width=%2216%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2217%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%220%22 y=%225%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%221%22 y=%225%22 width=%221%22 height=%221%22 fill=%22%23CCD4FA%22/%3E%3Crect x=%222%22 y=%225%22 width=%2213%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2215%22 y=%225%22 width=%222%22 height=%221%22 fill=%22%23CCD4FA%22/%3E%3Crect x=%2217%22 y=%225%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%221%22 y=%226%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%222%22 y=%226%22 width=%222%22 height=%221%22 fill=%22%23CCD4FA%22/%3E%3Crect x=%224%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%227%22 y=%226%22 width=%224%22 height=%221%22 fill=%22%23CCD4FA%22/%3E%3Crect x=%2211%22 y=%226%22 width=%222%22 height=%221%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2213%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%23CCD4FA%22/%3E%3Crect x=%2216%22 y=%226%22 width=%221%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%222%22 y=%227%22 width=%224%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%226%22 y=%227%22 width=%224%22 height=%221%22 fill=%22%23CCD4FA%22/%3E%3Crect x=%2210%22 y=%227%22 width=%226%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3Crect x=%226%22 y=%228%22 width=%224%22 height=%221%22 fill=%22%233C8CF0%22/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+.gr{position:absolute; left:0; right:0; bottom:0; height:112px; background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22 width=%2216%22 height=%2216%22 shape-rendering=%22crispEdges%22%3E%3Crect x=%220%22 y=%220%22 width=%222%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%222%22 y=%220%22 width=%224%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%226%22 y=%220%22 width=%225%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2211%22 y=%220%22 width=%222%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2213%22 y=%220%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%221%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%222%22 y=%221%22 width=%225%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%227%22 y=%221%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2210%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2211%22 y=%221%22 width=%223%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%2214%22 y=%221%22 width=%222%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%221%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%222%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%223%22 y=%222%22 width=%224%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%227%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%228%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%229%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2210%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%2211%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2212%22 y=%222%22 width=%222%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%2214%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2215%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%221%22 y=%223%22 width=%226%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%227%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%228%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%229%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2210%22 y=%223%22 width=%224%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%2214%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2215%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%221%22 y=%224%22 width=%226%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%227%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%228%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%229%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2210%22 y=%224%22 width=%224%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%2214%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2215%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%225%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%221%22 y=%225%22 width=%226%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%227%22 y=%225%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2210%22 y=%225%22 width=%224%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2214%22 y=%225%22 width=%222%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%226%22 width=%222%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%222%22 y=%226%22 width=%224%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%226%22 y=%226%22 width=%225%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2211%22 y=%226%22 width=%222%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2213%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%227%22 width=%2216%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%220%22 y=%228%22 width=%225%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%225%22 y=%228%22 width=%223%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%228%22 y=%228%22 width=%225%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2213%22 y=%228%22 width=%223%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%220%22 y=%229%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%221%22 y=%229%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%224%22 y=%229%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%225%22 y=%229%22 width=%224%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%229%22 y=%229%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2212%22 y=%229%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2213%22 y=%229%22 width=%223%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%220%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%221%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%222%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%223%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%224%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%225%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%226%22 y=%2210%22 width=%223%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%229%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2210%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2211%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2212%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%2213%22 y=%2210%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2214%22 y=%2210%22 width=%222%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%220%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%221%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%222%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%223%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%224%22 y=%2211%22 width=%225%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%229%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2210%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2211%22 y=%2211%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2212%22 y=%2211%22 width=%224%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%220%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%221%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%222%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%223%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%224%22 y=%2212%22 width=%225%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%229%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%2210%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2211%22 y=%2212%22 width=%221%22 height=%221%22 fill=%22%23E4963A%22/%3E%3Crect x=%2212%22 y=%2212%22 width=%224%22 height=%221%22 fill=%22%23B4600E%22/%3E%3Crect x=%220%22 y=%2213%22 width=%221%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%221%22 y=%2213%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%224%22 y=%2213%22 width=%225%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%229%22 y=%2213%22 width=%223%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2212%22 y=%2213%22 width=%224%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%220%22 y=%2214%22 width=%225%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%225%22 y=%2214%22 width=%223%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%228%22 y=%2214%22 width=%225%22 height=%221%22 fill=%22%234A0C08%22/%3E%3Crect x=%2213%22 y=%2214%22 width=%223%22 height=%221%22 fill=%22%237E2C06%22/%3E%3Crect x=%220%22 y=%2215%22 width=%2216%22 height=%221%22 fill=%22%234A0C08%22/%3E%3C/svg%3E") 0 0/32px 32px}
+.gr::before{content:""; position:absolute; left:0; right:0; top:-4px; height:18px; background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 9%22 width=%2216%22 height=%229%22 shape-rendering=%22crispEdges%22%3E%3Crect x=%222%22 y=%220%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%227%22 y=%220%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%2213%22 y=%220%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%221%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%222%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%223%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%226%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%227%22 y=%221%22 width=%222%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2212%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%2213%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2214%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%220%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%221%22 y=%222%22 width=%224%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%225%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%226%22 y=%222%22 width=%224%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2210%22 y=%222%22 width=%222%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%2212%22 y=%222%22 width=%224%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%220%22 y=%223%22 width=%2216%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%220%22 y=%224%22 width=%222%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%222%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%223%22 y=%224%22 width=%225%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%228%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%229%22 y=%224%22 width=%225%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2214%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%23B4F07C%22/%3E%3Crect x=%2215%22 y=%224%22 width=%221%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%220%22 y=%225%22 width=%225%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%225%22 y=%225%22 width=%221%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%226%22 y=%225%22 width=%225%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2211%22 y=%225%22 width=%221%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%2212%22 y=%225%22 width=%224%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%220%22 y=%226%22 width=%221%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%221%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%224%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%227%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2210%22 y=%226%22 width=%223%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%2213%22 y=%226%22 width=%222%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2215%22 y=%226%22 width=%221%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%220%22 y=%227%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%222%22 y=%227%22 width=%221%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%223%22 y=%227%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%226%22 y=%227%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%228%22 y=%227%22 width=%221%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%229%22 y=%227%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%2212%22 y=%227%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%2214%22 y=%227%22 width=%221%22 height=%221%22 fill=%22%235CCF3C%22/%3E%3Crect x=%2215%22 y=%227%22 width=%221%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%221%22 y=%228%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%227%22 y=%228%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3Crect x=%2213%22 y=%228%22 width=%222%22 height=%221%22 fill=%22%231E8A2A%22/%3E%3C/svg%3E") 0 0/32px 18px repeat-x}
+main{display:flex; flex-direction:column; align-items:center; text-align:center; padding:88px 16px 200px}
+.name img{display:block; width:435px; height:315px; image-rendering:pixelated; filter:drop-shadow(0 6px 0 rgba(0,0,0,.3))}
+.scr{position:relative; margin-top:56px; width:648px; max-width:100%; background:#000; border:4px solid #fff;
+  box-shadow:0 0 0 4px #000, 14px 14px 0 4px rgba(0,0,0,.3)}
+.scr img,.scr video{display:block; width:100%; height:auto; aspect-ratio:16/9; image-rendering:pixelated; background:#000}
+.tvbtn{position:absolute; inset:0; width:100%; cursor:pointer}
+.tvbtn:focus-visible{outline-offset:8px}
+.cta{margin-top:64px}
+.get{font-size:22px; line-height:22px; color:#000; background:#F8D020; padding:18px 34px 18px 22px; gap:16px;
+  box-shadow:inset 0 0 0 4px #000, 8px 8px 0 #000}
+.get .si{width:36px; height:36px; box-sizing:content-box; padding:2px; vertical-align:middle; flex:none}
+.get:hover{background:#FFE24A}
+.dlw.open .get,.get:active{transform:translate(4px,4px); box-shadow:inset 0 0 0 4px #000, 4px 4px 0 #000}
+.more{margin-top:56px; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:18px; width:min(800px, 100%)}
+.more .info{display:block}
+.pop .cart{float:right; width:min(38%, 220px); height:auto; margin:0 0 12px 18px; box-shadow:6px 6px 0 rgba(0,0,0,.35)}
+.more .lnk{width:100%; justify-content:flex-start; gap:14px; font-size:11px; line-height:14px; color:#fff; background:#000; padding:14px 16px;
+  box-shadow:inset 0 0 0 3px #fff, 6px 6px 0 rgba(0,0,0,.35)}
+.more .lnk .si{width:36px; height:36px}
+.more .lnk:hover,.more .info.open>.lnk{color:#000; background:#F8D020; box-shadow:inset 0 0 0 3px #000, 6px 6px 0 rgba(0,0,0,.35)}
+.more .info.open>.pop{animation:punch .15s steps(3) both}
+@keyframes punch{from{transform:translate(-50%,-50%) scale(.86)} to{transform:translate(-50%,-50%) scale(1)}}
+.ports .lnk{font-size:10px; line-height:14px; padding:9px 12px 9px 10px; background:#000; color:#fff; box-shadow:inset 0 0 0 3px #fff}
+.notes{margin-top:72px; max-width:800px; background:#000; color:#C8C8D8; padding:20px 26px; font-size:12.5px; line-height:1.65;
+  box-shadow:inset 0 0 0 3px #fff}
+.notes p+p{margin-top:10px}
+.notes a{color:#fff}
+@media (max-width:560px){
+  main{padding:76px 16px 176px}
+  .name img{width:290px; height:210px}
+  .scr{margin-top:40px}
+  .cta{margin-top:48px}
+  .get{font-size:16px; line-height:16px; padding:14px 24px 14px 16px; gap:12px}
+  .more{margin-top:44px; grid-template-columns:repeat(2, minmax(0,1fr)); gap:14px}
+  .more .lnk{font-size:9px; padding:12px 10px; gap:10px}
+  .more .lnk .si{width:18px; height:18px}
+  .notes{margin-top:52px; padding:18px 18px}
+  .cl{display:none}
+}
+.cl{left:-120px; animation:drift var(--dur,150s) linear infinite; will-change:transform}
+@keyframes drift{from{transform:translateX(0)} to{transform:translateX(calc(100vw + 120px))}}
+</style>
+</head>
+<body class="v5">
+<div class="world" aria-hidden="true"><i class="cl top" style="--cx:5%;--cy:9%"></i><i class="cl top" style="--cx:76%;--cy:6%"></i><i class="cl" style="--cx:4%;--cy:38%"></i><i class="cl" style="--cx:86%;--cy:30%"></i><i class="cl" style="--cx:12%;--cy:62%"></i><i class="cl" style="--cx:80%;--cy:70%"></i><div class="gr"></div></div>
+<nav class="ports" aria-label="More ports"><span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/capa.png" alt="" width="18" height="18">More ports<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <div class="pop">
+    <ul class="plist">
+      <li><div class="prow"><img src="img/icon-64.png" alt="" width="40" height="40"><span><b>Alex Kidd in Miracle World</b>1986 Master System classic, for Windows, Mac and Linux</span></div></li>
+      <li><a href="https://vf1-recomp.pages.dev/"><img src="data:image/webp;base64,UklGRsIMAABXRUJQVlA4WAoAAAAQAAAATwAATwAAQUxQSCUFAAAB8IRt2yFJ27ZFRFaqXG3b3dft+x7Ztn0PbY898tho3fZ9Fy6blWVb3WVXRca5b4OIisyIuDmLiAmw/h9qO04qlo5jx8KuqLCt2NoVFU5UTsa2rF2Xnv+SWD7/8m7LsjJOJOmUdfQjfxzZIqZbo3/62DHLSZfPzlr7vzmDX7HEf+vbB6ycXSYnZ71uADzPiJjKeB4MvdHKOWVx8tanRVHEXEX4vJV3ymDnrc9iDAk0hi9aebu0rP1GeSKR8nirlbVLSWWPjmFIqGHyeCZVgp13vkORxBb5oZO3w6WyFxak5EjLlzOpcDnnC3gk2OOrTs4OY1dWNypZuqumMlQqf2YSJUncOpdPhUnnXlBMFngvyaXDZHJvQiRavC2XCWFnK9+RvPfks3aIXNU7g1QmqSSF0g5VuXDvCkqueG+ZlovlWZ0olqAZ+bYN4N2KQnQsotKk++7cDCVG75QAA+J2C4piaLYMYuzhPlNC4xQ+fD1PRTM5XQ49MNWDQMGGyb+z5oICHhqJZnayNDHSPTfsC9nYPbwpEaiWlShgebwM5v5i/zwSrX9vamxsbGz62x8X2gFuFxGrzYIoNkoTIz20uoD3l3+2NDc3N7f8ffD2OBvdf/ibEKMPokjcMniPFrfbQMzdxc4DPQ9eu/63p5B4qisiM0mJYmSI2T4keh+Tkd/ovqst/Zvzg757bkXEjEqg+JTH8JTvkUEEEmh6HeifQbhN2/gjmPXCidFJ6FwF9I8l344ytG8gZu9CES0Vw1HsEKZgALfDACzNAxJ4BSF6H49szQWkIDE2C6udiGDROInwL3Uh8fBQZJs+4wbh9iGmhn0ykmG0EQGI8VEEzcuRuQEbAWJyCUPvnC/4b8M7dS8i1poMgREYz7cSgDuCoG0b0Pra2tr6wB8NOxaKiPH7UVTIt+ATM2uI7TYQK9d/9atfXf1RNwrabEeitSMGfs342J5CYr4XiaHmgb7+/v5tAsXtft8903GZA8TsFoiRSd8jQ4QWg9OIYuMmwVEFu/MI0bmCoGVBRlKIjnXE3J3EaqkIoIIBNpo8wnsFIfoeRTEqruJf60Bi8l4UbrkLiYcHYrVuADE96GtvCycmRhC0LMbJ2yKgb9Z330QpPfOI9UaPHePgKqhtEzBNG5RYcBET96I4aEcC3VZjjBZaKHGrIGNUaItHeLEwCDDyMAojZocB7p2IgVhvLRQKrV1mh9G72wqFtr8PljJ0T1uh0PqXTXaO4slf3rxx85dPoaDOqzdv3Ljxm5VS2n5188bNq3cTA9hy/ezsbrt+SnW3Xdd1i/FI6n9c2eq3Je9d1aEyNS8vokRhXl2TDWGl658+kyxx+5l1aStkRcPhe+QlydMDRxoqwji1u79GsvjW7rpUGDu/70XLUnKk1ZfuzTuh0nsP/wQvOR6/OLI3bYexUtWHnz+DSYrR7IsOV6es0HZm77FP4ikZ8vjs8X0ZO5yVqjx65jsYkwRj+P6Zo5Upq0Q7XXvywnfBU9zkwQ8unqxN26VYTqbh9MXPT4NnFB8ZD2a+dPF0Q8axSney9afOv+bqEoBiCrB8/XXnTzVkHaucTqb26Pkrb/new7MeMfVmH/n+W6+cP1qbcazyOumqPSfPX3ruaz/0qc997vORf+5zn/rwa5936fzJvVVpxyq3ncpW7zl6+tz5CxfjeOHC+XNnju6pzqZsK0I7lcnXNOzZf+DAwQMRHzxwYP+ehpp8JmVbEdtOqiKdyWRjmMmkK1KObcXSjq31P0EAVlA4IHYHAAAwIgCdASpQAFAAPj0YikQiIaEVKwWkIAPEtgBOmYTGb+e/GD2Was/TPwbxj5aOuz8p+YH+c9oD2f+YJ+oH+E6oXmG/XT9nfdj9FvoEfqr6xH+I9kj9t/YP/YX00P3K+Dz9uP2K9nfSaup+qH+o/bLKrfcvs+s/60Z6R9sByBPh3mq/6v9e/ID5D/9rzGfUH/c9jH+vf9HgIv1jOG/hKNC/z5DrprSszxqLhnf/xof4Ir20wUrhzgvVmGfFMMitwxTwG341geO9U6kf2TZZrqXcSo5w0pucDHbIsbSAexFB8EQM/Sqzk6m8xyhozTITZ6f9t4JpQnyY1EKVzD/dJrnxipOxrtEvKTNRWM/1dRqXYcSQNBStQJgnhgAA/v/DFdBpHH1LmwD3coneE6ltPlXFiG2ABQ6VMmiKB/wMAJOuZfk+sCe+tOj4/RCKgTssuO9/CkR8+5GYa4M3QgCq3svddISa2De5eFpHHkoamOUEEiOpYf8vKQGMTn9+bT1zzB3wnJNBToe9+ED2ZwyjE5TShJgHQni3kXN2bheFoIS1VxmSo02KeU6otmvH0cMNPOCsJE70/sKsqQ1a4Ghx2/pZ+mWRggjIvWEDFtjP6XbcXbnff3/OuYuT5x6Q38V+zatqTDgjWfqgcqW76qH1tu59u0iAb0gmhIeVuWTVURbQOuqBCq18jMLFi1fxL2tDfS4ZF7X78YPnzk9zpyPo8SzYhnIcvr/HG+sxD8JEKiZt/j+Y3j3jUqAaZS6V+sKh5tGzI5Dx/IB9QlctvkH8k5Z7s3fu8DMsAnfTN7dWnCBSorsfzyxw3/SNEM3geStstKsAtu6b9/+y/y3UaKEfALBGfugsWnLXvMKpKKXDi/1evH/G8TPO145+7mK9tC6uEZeZ+jsK75d6xvrzTZ6sogd23kV3GlOqelngZ0XNv/gDLGkv2F1yJUp4cH51l5+Xm/h57Zf/mWP/R4UiCJ0sf1yVtn8Fi/qlq6Fxsa9gOvzKq+FlxfjxyW8Xwyh2lQ3Vnb/7o/jFaHIQdPRcNN7+9INH+3osghEjInBwBrNfpb/h/c+WMNbULkF8YazxRFT0n9tN0hi/dvKxKgrfo8XnqMe2vBynAjLBlk3X4nrAGCVB1CUiEnEX/DwE2esYL84/XJw+fsLv8i9EMQBmp5tWwf/9P+TbsEMZEZipBsQXvlWL7w9vQZiVeiX4n4ZouNNAZrdFIkTL8Gvs2PyLw2M8wveEjcoaa62NbSgpXyWCZnmUqmF+wFZZeRW2Z/6LSG5QkDcJyv11f/mOVOHIAySu14O74uIW7ttiGODNQR6hKDb9bbu/z9ojfYTd9eNwgpV8ROzT2onHvsyzK9ZfyLYSYGudzci69yW0rUORDaV/mK1cURkkrEr6IcFTq3nS56DrspO/L2tlkTiqJDLWI++gEwl2ZdcsmcNdKUECldBtL8TfWq+5BHrS6QLiynkMavorW61RPZsrlq1X15Ea7m/px3k1UeJ6a8Iq2Ftwotx69sn92bgB/mN0EeAbzP4kWMLFWYzwSx6U5yvHFan53aJd1nDJKfsHLV8u/nbTDH/NK76MOiy1ZvS0LEFL/5nguduy4NT3SrpZGs4xgmycJ3YEvaZplhoZjXdvXrGO/Dt9iQTD9E8vBB8e+Ll/uOMZHqzpmqmnf8TnvRZ2fIPcMYFv/MQ2orxgNAn7D5AiF6N6Jfzcr93iyJTvvxpRpVu39JfLbSnFQMSUmhQq8F6AGv2kPUG2O+/ENFZkfBbp1tGxBhuR/v/f2QUcXkUUcNhx5YuK4b4lD0cnHLCNxtNjQOUzyIzDSGUBOpPfb7SKpQavFPFpcOcMP+oGTY0jaC+GXY93gBhuySCs20NEbU0b3/fK3Jfx0gtRQWigNI674NRswZPdk7HvXm/Nv9Fpd6NiIpp8RDbdilAdNY5cjV0WOGOOUYBtUPiR/XEv/HF9eHMuZc7CWFek37OhvMsXTf/4Ga1pCDnih51HWq5A8ZgGGCbFG3dL+GRzB0YbddccDYLfkwoegB7RU2uu8lzXcI/yWF1L1IqNL59Xx01UfXZmJtBTd+1xRnLeN5jcBsfnxL10UXXa0waHQaQ9Blf4yIjoVfpAKe5jKV9DGw7C7opH4bBOuD5X8Fo/GIUfiXUUWQsP27Szsts/4se7AkHXAbtGe4rXK1nuo/AhHJI4+t8IAVqVRqyp3bhpro0443nOGkQ/puEtH+gCN6k2FVZ526HC+FpP6EkLjbTf99L1H3UDDzIK9pNyUQl9ekLZ3KhSZs3QkhZlIjUsZGpGrgVXPWTY92ndB9bgNMLxN695+ATN+wty9ZtdOdeaAOs40aI+lqXqb+3Ig7weiJp031jcU5JDqCygLmDfcsB4tvTwyvvO12aJK0PvEwR9HaXhk7tSznOYGPg1KfR+fK/s5yYNp4xrx96CHDDK2klcvTtCQDALV/HSuPvvbzERxOURiKDFH/hzceFCbCBM1qXr9AJ/yxbZN5AXnIF27bL7ZzB0SFogyHyTCW04ZzRd26QuxtjC+bTbvcmhAg5zm0hAAA==" alt="" width="40" height="40"><span><b>Virtua Fighter</b>1993 arcade fighter, for Windows, Mac and Steam Deck</span></a></li>
+      <li><a href="https://vf2-recomp.pages.dev/"><img src="data:image/webp;base64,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" alt="" width="40" height="40"><span><b>Virtua Fighter 2</b>1994 arcade fighter, for Windows, Mac and Steam Deck</span></a></li>
+      <li><a href="https://vf3-recomp.pages.dev/"><img src="data:image/webp;base64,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" alt="" width="40" height="40"><span><b>Virtua Fighter 3</b>1996 arcade fighter, for Windows, Mac and Steam Deck</span></a></li>
+      <li><a href="https://stunts-recomp.pages.dev/"><img src="data:image/webp;base64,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" alt="" width="40" height="40"><span><b>Stunts HD</b>1990 DOS racer, in your browser</span></a></li>
+    </ul>
+  </div></span></nav>
+<main>
+  <h1 class="name"><img src="img/lockup.png" alt="Alex Kidd in Miracle World: 40 Year Edition" width="580" height="420"></h1>
+  <div class="scr"><video id="clip" src="media/screen.mp4" poster="media/screen.webp" width="640" height="360" muted loop playsinline autoplay preload="auto" aria-label="The trailer, playing silently"></video><button class="tvbtn" data-watch aria-label="Watch the trailer with sound"></button></div>
+  <div class="cta" id="cta">
+    <span class="info dlw"><button class="get" aria-expanded="false"><img class="si" src="img/icons/bag.png" alt="" width="18" height="18">Download</button>
+      <div class="pop dl" role="dialog" aria-label="Download">
+        <ul>
+          <li data-os="win"><a href="%WIN_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M0 3.449 9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg>Windows <small>10 and 11, 64-bit</small></a></li>
+          <li data-os="mac"><a href="%MAC_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>macOS <small>macOS 10.13+, Apple silicon and Intel</small></a></li>
+          <li data-os="linux"><a href="%LINUX_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>Linux <small>and Steam Deck, x86-64</small></a></li>
+          <li data-os="arm"><a href="%ARM_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>Linux on ARM <small>ARM64: Raspberry Pi 5, ARM laptops</small></a></li>
+        </ul>
+        <p>You&rsquo;ll need your own copy of the game (a <code>.sms</code> file, or a <code>.zip</code> with one inside). <a href="%REPO%/releases/latest" target="_blank" rel="noopener">Release notes</a></p>
+      </div></span>
+  </div>
+  <nav class="more" data-modal aria-label="More about it">
+    <span class="info why"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/ball.png" alt="" width="18" height="18">The story</button>
+      <div class="pop wide" role="dialog" aria-label="Why this exists">
+        <img class="cart" src="readme/gold-cartridge.jpg" alt="My boxed Japanese Gold Cartridge of Alex Kidd, bought in Japan" width="400" height="500" loading="lazy">
+        <h2>Why this exists</h2>
+        <p>Alex Kidd was the very first game I ever played. In Australia he came built into the Master System II, so you turned it on and there he was, punching rocks and eating hamburgers (the western versions swapped out the rice balls). For months he was the only game my brother and I had, so we played it constantly. Every level, every shop, every round of paper-scissors-rock against Janken&rsquo;s goons. It&rsquo;s where games started for me, and it&rsquo;s always been special.</p>
+        <p>Years later I bought the Japanese Gold Cartridge in Japan (that&rsquo;s mine in the photo), and I&rsquo;d always wanted a version of the game that really did it justice. So for his 40th birthday in 2026, here it is. The original, playing exactly the way it always has and untouched underneath, with everything a proper modern remaster should bring wrapped around it, plus a few things nobody asked for. Think of it as a birthday present from one big kid(d) to another.</p>
+        <p>It&rsquo;s taken every spare hour I&rsquo;ve had for over two months, and I&rsquo;ve put hundreds of hours into play testing it myself on Windows, macOS, Linux and the Steam Deck. It&rsquo;s a labor of love, and I hope you have as much fun with it as I did making it.</p>
+      </div></span>
+    <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/sunstone.png" alt="" width="18" height="18">Features</button>
+      <div class="pop" role="dialog" aria-label="Features">
+        <h2>New for the 40th</h2>
+        <ul>
+          <li><b>40 Year art.</b> I&rsquo;ve redrawn every tile and sprite 16-bit style in the Mega Drive&rsquo;s colors, with drop shadows, parallax skies and weather. It gets made from your own ROM the first time you start the game, and you can flip back to the 1986 look whenever you like.</li>
+          <li><b>As wide as your screen.</b> 16:9, 16:10, 21:9, 32:9, or whatever shape your window happens to be, filled in from the game&rsquo;s own levels, enemies and all.</li>
+          <li><b>Smooth motion</b> at your screen&rsquo;s rate (120, 144, 240 Hz or more), while the game itself still runs at its own 60. Or set the frame rate to 60 (ORIGINAL) and every frame is held just like the Master System did it.</li>
+          <li><b>FM music.</b> The game never used the FM Sound Unit, so every level gets its own YM2413 arrangement. Brass, flute, organ, harpsichord. Or stick with the original sound chip.</li>
+          <li><b>Rewind and fast forward.</b> Hold one trigger and the whole game runs backwards for up to 20 seconds. Hold the other to speed through the long Janken matches and the dialog boxes you&rsquo;ve read a hundred times.</li>
+          <li><b>Miracle Run.</b> A new adventure every time you play, built from the game&rsquo;s own pieces. Mountains, caves, castles, lakes, boat rides, the sky and a brand new ending. Share your seed and a friend gets the exact same run.</li>
+          <li><b>The Arena.</b> Up to four players, people or CPUs, on motorbikes and peticopters, with the Power Bracelet, magic capsules, trapdoors, chain crushers and storms. Play for lives or time, in teams if you like.</li>
+          <li><b>13 languages</b> for the menus and the game&rsquo;s own messages. The Japanese uses the 1986 Mark III release&rsquo;s own words.</li>
+          <li><b>Rice ball or hamburger,</b> your call. Plus sharp, CRT, LCD and composite shaders, rumble, screen shake, save states, a run timer and a continue screen.</li>
+          <li><b>The Hirotta Stone's tablet,</b> carved in stone at last.</li>
+        </ul>
+      </div></span>
+    <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/powder.png" alt="" width="18" height="18">Which ROM?</button>
+      <div class="pop" role="dialog" aria-label="Which ROM">
+        <h2>You need</h2>
+        <p><b>Alex Kidd in Miracle World (USA, Europe) (Rev 1),</b> a <code>.sms</code> file. A <code>.zip</code> with it inside is fine too. SHA-1 <code style="word-break:break-all">6d052e0cca3f2712434efd856f733c03011be41c</code>.</p>
+        <p>The first release (no Rev), the Japanese release and the Master System II's built-in version won't work. Load one and the game will tell you it's the wrong one.</p>
+        <p>Nothing from the game comes in the download apart from the icon. The 40 Year art gets made from your copy, on your own computer, the first time you start it (about half a minute), and it never leaves it.</p>
+        <h2>Where it goes</h2>
+        <p>It asks for your ROM the first time and remembers it. You can also drop it in the <code>roms</code> folder next to the game, or just drag it onto the window.</p>
+      </div></span>
+    <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/letter.png" alt="" width="18" height="18">Install</button>
+      <div class="pop wide" role="dialog" aria-label="Install">
+        <h2><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M0 3.449 9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg>Windows</h2>
+        <ol>
+          <li>Unzip the <b>AlexKidd</b> folder anywhere.</li>
+          <li>Run <b>AlexKidd.exe</b>. It isn't signed, so if SmartScreen stops it, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+          <li>Choose your ROM when it asks. The first start makes the 40 Year art (about half a minute).</li>
+        </ol>
+        <h2><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Mac</h2>
+        <ol>
+          <li>Unzip it and move the <b>AlexKidd</b> folder out of Downloads with Finder (Applications is fine) before you open <b>Alex Kidd</b> inside it the first time.</li>
+          <li>It isn't notarized, so the first time you'll need to right-click it and choose <b>Open</b>. On macOS 15 or later, open it once, then head to <b>System Settings &gt; Privacy &amp; Security</b> and choose <b>Open Anyway</b>.</li>
+          <li>Choose your ROM when it asks.</li>
+        </ol>
+        <h2><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>Linux and Steam Deck</h2>
+        <ol>
+          <li>Unpack it on the machine itself with <code>tar xzf</code>. On the Deck, go to Desktop Mode and right-click &gt; Extract &gt; Extract archive here.</li>
+          <li>Put your <code>.sms</code> in <code>AlexKidd/roms</code> and run <b>AlexKidd.sh</b>.</li>
+          <li>On Steam Deck, go Steam &gt; Add a Non-Steam Game &gt; Browse, set the file type to All files and pick <code>AlexKidd.sh</code>. Leave Proton off, since it's a native Linux game. Play it in Game Mode with the default Gamepad layout.</li>
+        </ol>
+        <p><b>Everything stays in the game's folder.</b> Your settings, the quicksave, the 40 Year art and a copy of your ROM, so you can move it around or put it on a USB stick. Delete <code>portable.txt</code> if you'd rather keep them in your user folder.</p>
+      </div></span>
+    <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/bracelet.png" alt="" width="18" height="18">Controls</button>
+      <div class="pop wide" role="dialog" aria-label="Controls">
+        <table>
+          <tr><td>Move</td><td>Arrows or WASD, d-pad or left stick</td></tr>
+          <tr><td>Punch</td><td><b>Z</b> or <b>J</b>, pad X / B (Square / Circle)</td></tr>
+          <tr><td>Jump</td><td><b>X</b>, <b>K</b> or <b>Space</b>, pad A / Y (Cross / Triangle)</td></tr>
+          <tr><td>Pause (items)</td><td><b>Enter</b> or <b>P</b>, Start</td></tr>
+          <tr><td>Rewind</td><td>Hold <b>C</b>, <b>L</b> or <b>R</b>, or the left trigger</td></tr>
+          <tr><td>Fast forward</td><td>Hold <b>Tab</b>, or the right trigger</td></tr>
+          <tr><td>Save / load state</td><td><b>F7</b> / <b>F8</b>, or click the left / right stick</td></tr>
+          <tr><td>1986 / 40 Year art</td><td><b>`</b>, <b>F6</b> or <b>F9</b>, either shoulder</td></tr>
+          <tr><td>Menu</td><td><b>Esc</b>, or Back / Guide on a pad</td></tr>
+          <tr><td>Keys</td><td>F2 shader, F3 shadows, F4 widescreen, F5 smooth motion, F10 frame rate, F or F11 fullscreen. You can change the rest in Controls</td></tr>
+        </table>
+      </div></span>
+    <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/moonstone.png" alt="" width="18" height="18">Known issues</button>
+      <div class="pop" role="dialog" aria-label="Known issues">
+        <ul>
+          <li>The Mac and Windows builds aren't <b>signed</b>, so you'll need to click through once. Install shows you how.</li>
+          <li>Rumble hasn't been tried on every pad yet.</li>
+          <li>In widescreen, enemies out at the sides stand still until they reach the original 256 pixels, since the game only moves what it can see.</li>
+          <li>The translations haven't been reviewed by native speakers yet, so corrections are very welcome.</li>
+        </ul>
+      </div></span>
+    <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/stone.png" alt="" width="18" height="18">Changelog</button>
+      <div class="pop" role="dialog" aria-label="Changelog">
+        <p><b>%VERSION%</b> &middot; %DATE%</p>
+        <ul>
+          <li><b>Happy 40th, Alex.</b> The first release. The 40 Year art, widescreen up to 32:9, smooth motion, FM music, rewind and fast forward, Miracle Run, the Arena and 13 languages, for Windows, Mac, Linux, the Steam Deck and Linux on ARM.</li>
+        </ul>
+      </div></span>
+    <span class="info"><a class="lnk" href="%REPO%" target="_blank" rel="noopener"><img class="si" src="img/icons/cane.png" alt="" width="18" height="18">GitHub</a></span>
+    <span class="info"><a class="lnk" id="support" href="https://buymeacoffee.com/mrfinster" target="_blank" rel="noopener"><img class="si" src="img/icons/alex.png" alt="" width="18" height="18">Support me</a></span>
+  </nav>
+  <footer class="notes"><p class="note">An unofficial fan project. The game's own Z80 program is recompiled to native code, checked frame by frame against the original, and remastered around it. No ROMs or game files are included, so you'll need your own copy. It isn't made, approved or supported by Sega. The builds are unsigned, so run them at your own risk.</p>
+  <p class="note">Built on <a href="https://github.com/lhsazevedo/akmw" target="_blank" rel="noopener">lhsazevedo/akmw</a>'s disassembly. Happy 40th, Alex.</p></footer>
+</main>
+</body>
+<dialog id="vid"><button class="x" aria-label="Close">&times;</button>
+  <div class="yt" id="yt"></div>
+  <a class="ytlink" href="https://youtu.be/%YOUTUBE_ID%" target="_blank" rel="noopener">Watch on YouTube &#8599;</a></dialog>
+
+<script>
+const clip = document.getElementById('clip');
+if (clip) {
+  clip.muted = true; clip.defaultMuted = true;
+  clip.play().catch(() => {});
+  const retry = () => { if (!document.hidden && clip.paused && !document.querySelector('dialog[open]')) clip.play().catch(() => {}); requestAnimationFrame(retry); };
+  requestAnimationFrame(retry);
+}
+
+{ const ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  const os = /Win/.test(p + ua) ? 'win' : /Mac|iPhone|iPad/.test(p + ua) ? 'mac' : /aarch64|arm/i.test(p + ua) ? 'arm' : /Linux|X11/.test(p + ua) ? 'linux' : '';
+  const li = os && document.querySelector('.pop.dl li[data-os="' + os + '"]');
+  if (li) { li.classList.add('here'); li.parentNode.prepend(li); } }
+
+const trig = info => info.querySelector('.lnk, .get');
+function closeAll(){
+  document.querySelectorAll('.info.open').forEach(o => { o.classList.remove('open'); trig(o).setAttribute('aria-expanded', 'false'); });
+  document.body.classList.remove('modal');
+}
+document.querySelectorAll('.info').forEach(info => {
+  const btn = trig(info), pop = info.querySelector('.pop'); if (!pop) return;
+  btn.addEventListener('click', e => { e.stopPropagation(); const open = !info.classList.contains('open');
+    closeAll();
+    info.classList.toggle('open', open); btn.setAttribute('aria-expanded', open);
+    document.body.classList.toggle('modal', open && getComputedStyle(pop).position === 'fixed');
+    document.dispatchEvent(new CustomEvent('panel', { detail: { open, info } })); });
+  pop.addEventListener('click', e => e.stopPropagation());
+});
+document.querySelectorAll('.more .pop').forEach(pop => {
+  const x = document.createElement('button'); x.className = 'px'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = 'X';
+  x.addEventListener('click', e => { e.stopPropagation(); const o = pop.closest('.info'); closeAll(); trig(o).focus(); });
+  const body = document.createElement('div'); body.className = 'pbody';
+  body.append(...pop.childNodes); pop.append(body, x);
+});
+document.addEventListener('click', closeAll);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const o = document.querySelector('.info.open'); if (!o) return;
+  closeAll(); trig(o).focus();
+});
+document.getElementById('support').addEventListener('click', e => {
+  const b = document.getElementById('bmc-wbtn');
+  if (b) { e.preventDefault(); b.click(); }
+});
+document.addEventListener('keydown', e => {
+  const f = document.getElementById('bmc-iframe');
+  if (e.key === 'Escape' && f && f.style.opacity === '1') f.parentElement.click();
+});
+
+const vid = document.getElementById('vid'), yt = document.getElementById('yt');
+function watch(){
+  vid.showModal(); if (clip) clip.pause();
+  const f = document.createElement('iframe');
+  const id = '%YOUTUBE_ID%';
+  document.querySelector('.ytlink').hidden = !id;
+  if (!id) { const v = document.createElement('video'); v.src = 'media/trailer.mp4'; v.controls = true; v.autoplay = true; v.playsInline = true;
+    yt.replaceChildren(v); return; }
+  f.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&rel=0&playsinline=1';
+  f.title = 'Alex Kidd in Miracle World: 40 Year Edition';
+  f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+  f.allowFullscreen = true;
+  yt.replaceChildren(f);
+}
+document.querySelectorAll('.cl').forEach((c, i) => {
+  const cx = parseFloat(c.style.getPropertyValue('--cx')) / 100, dur = (c.classList.contains('top') ? 170 : 120) + (i % 3) * 25;
+  c.style.setProperty('--dur', dur + 's'); c.style.animationDelay = (-dur * (cx * innerWidth + 120) / (innerWidth + 120)) + 's';
+});
+document.querySelectorAll('[data-watch]').forEach(b => b.onclick = watch);
+document.querySelectorAll('dialog').forEach(d => {
+  d.querySelector('.x').onclick = () => d.close();
+  d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => {
+    if (d === vid) yt.replaceChildren();
+    if (clip) clip.play().catch(() => {});
+  });
+});
+</script>
+<script data-name="BMC-Widget" data-cfasync="false" src="https://cdnjs.buymeacoffee.com/1.0.0/widget.prod.min.js" data-id="mrfinster" data-description="Support me on Buy me a coffee!" data-message="" data-color="#BD5FFF" data-position="Right" data-x_margin="18" data-y_margin="18" defer></script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+16
+the_room_after_the_bridge   1 1 0 0 255 191
+its_floor_gives_way         1 2 0 0 255 191
+down                        1 3 0 0 255 191
+right                       2 3 0 0 255 191
+down_its_ladder             2 4 0 0 255 191
+left_along_its_top          2 4 0 0 40 100
+left_along_the_top          1 4 0 0 255 191
+down_to_its_bottom          1 4 0 120 255 160
+right_along_the_bottom      2 4 0 120 255 160
+down_the_ladder             2 5 0 0 255 191
+right_at_the_top            3 5 0 0 255 191
+the_falling_ceiling         4 5 0 0 255 191
+through_its_blocks          5 5 0 0 255 191
+right                       6 5 0 0 255 191
+up_the_ladder               6 4 0 0 255 191
+the_left_niche              6 4 64 104 100 128
+its_upper_block_punched     6 4 112 56 144 112 CEA5 <0x80
+its_lower_block_punched     6 4 112 56 144 120 C825 <0x80
+the_right_niche             6 4 136 72 168 96
+its_left_block_punched      6 4 88 16 120 56 CD95 <0x80
+the_one_above_punched       6 4 88 16 120 56 CD15 <0x80
+the_top_left_niche          6 4 64 24 100 44
+through_to_the_left_side    6 4 0 0 50 60
+down_the_left_side          6 4 0 120 40 160
+left                        5 4 0 0 255 191
+up_the_steps_to_its_ledge   5 4 48 56 128 80
+left_high                   4 4 0 0 255 191
+to_its_ladder               4 4 16 16 56 80
+up_into_the_pocket          4 3 0 0 255 191
+left                        3 3 0 0 255 191
+its_blocks_punched_once     3 3 80 0 136 60 CE15 <0x80
+its_blocks_punched_twice    3 3 80 0 136 60 CD95 <0x80
+to_the_ladder               3 3 0 0 80 60
+up                          3 2 0 0 255 191
+up_its_ladder               3 2 0 0 60 40
+left_at_the_top             2 2 0 0 255 191
+to_its_ladder               2 2 16 0 64 60
+up_into_the_spike_room      2 1 0 0 255 191
+the_box_once                2 1 0 60 60 160 CCB1 <0x80
+the_box_twice               2 1 0 60 60 160 CD31 <0x80
+behind_the_wall             2 1 196 0 236 191
+up_the_ladder               2 0 0 0 255 191
+onto_the_pillar             2 0 140 56 188 80
+higher_to_the_right         2 0 176 24 224 50
+right_at_its_top            3 0 0 0 64 56
+its_floor_switch_punched    3 0 0 100 64 152 CE1D <0x80
+down_through_its_floor      3 1 0 0 255 191
+the_floor_box_once          3 1 96 120 140 160 CC39 <0x80
+the_floor_box_twice         3 1 96 120 140 160 CCB9 <0x80
+right                       4 1 0 0 255 191
+its_floor_gives_way         4 2 0 0 255 191
+into_the_water              4 3 0 0 255 191
+swim_right                  5 3 0 0 255 191
+past_the_spikes             6 3 0 0 255 191
+through_the_bottom_spikes   6 3 104 120 150 160
+up_between_them             6 3 128 72 168 100
+to_the_top_right            6 3 176 8 240 56
+up_the_ladder               6 2 0 0 255 191
+left_along_its_bottom       6 2 0 112 64 160
+left                        5 2 0 0 255 191
+to_the_long_ladder          5 2 16 96 44 160
+up_the_long_ladder          5 1 0 0 255 191
+on_up                       5 0 0 0 255 191
+left                        4 0 0 0 255 191
+up_the_ledges               4 0 0 70 255 110
+back_right_higher           5 0 0 0 255 112
+across_the_middle           5 0 128 0 208 60
+down_the_right_side         5 0 160 120 240 160
+to_the_middle_ladder        5 0 64 120 128 160
+down_it                     5 1 0 0 255 191
+along_the_bottom            5 1 100 100 255 160
+jankens_room                6 1 0 0 255 191
+his_match                   6 1 0 0 255 191 C215 1
+won                         6 1 0 0 255 191 C3BA 14
+his_head_hit_once           6 1 120 96 180 160 C3A2 1
+his_head_hit_twice          6 1 120 96 180 160 C3A2 2
+his_fight_won               6 1 0 0 255 191 C3BA 15
+his_ladder                  6 1 0 0 255 191 C3BA 20
+up_it                       6 0 0 0 255 191

@@ -1,0 +1,10 @@
+/shots/*
+  Cache-Control: public, max-age=604800
+/media/*
+  Cache-Control: public, max-age=604800
+/readme/*
+  Cache-Control: public, max-age=604800
+/img/*
+  Cache-Control: public, max-age=604800
+/downloads/*
+  Content-Disposition: attachment

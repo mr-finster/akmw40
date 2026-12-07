@@ -1,0 +1,2 @@
+This file keeps the game's settings, save state, 40 Year art and a copy of your ROM in this folder. Delete it to
+keep them in %APPDATA%\mr-finster\alexkidd-recomp instead.

@@ -1,0 +1,2 @@
+This file keeps the game's settings, save state and 40 Year art in this folder. Delete it to keep them in
+~/.local/share/mr-finster/alexkidd-recomp instead.

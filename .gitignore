@@ -1,0 +1,13 @@
+roms/
+build/
+*.sms
+*.zip
+*.sav
+*.state
+__pycache__/
+.DS_Store
+*.SMS
+*.gg
+*.GG
+*.pack
+*.pack.id

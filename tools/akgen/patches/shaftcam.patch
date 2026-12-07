@@ -1,0 +1,3 @@
+patch shaftcam
+hook _LABEL_40E7_+0x16 shaftcam_line
+hook _LABEL_40E7_+0x24 shaftcam

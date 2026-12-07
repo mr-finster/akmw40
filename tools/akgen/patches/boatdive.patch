@@ -1,0 +1,3 @@
+patch boatdive
+hook _LABEL_6671_+0x41 boatdive
+hook _LABEL_6671_+0x46 boatdive_list

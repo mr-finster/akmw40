@@ -1,0 +1,3 @@
+patch msgtext
+hook _LABEL_7ED3_+35 msgtext_opening
+hook handleInterruptTextBoxState+22 msgtext_wrote

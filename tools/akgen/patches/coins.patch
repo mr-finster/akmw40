@@ -1,0 +1,4 @@
+patch coins
+hook updateMoneyBag+0x56 coins_asked
+hook interactWithTileAtOffset+0x35 coins_asked
+hook audioEngine.update coins_engine

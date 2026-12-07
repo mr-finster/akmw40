@@ -1,0 +1,4 @@
+patch spawn
+hook loadNewEntities spawn_before
+hook updateGameplayState+6 spawn_after
+hook _LABEL_6F86_ spawn_tail

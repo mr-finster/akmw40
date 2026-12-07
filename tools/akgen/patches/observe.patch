@@ -1,0 +1,4 @@
+patch observe
+hook spawnEntityAt@availableEntitySlotFound observe_spawn
+hook clearEntity observe_clear
+replace _LABEL_27D0_+0x1d 2 interpret
