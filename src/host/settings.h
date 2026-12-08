@@ -31,6 +31,7 @@ struct Settings {
     int art = 1;
     int fullscreen = 0;
     int fullscreen_chosen = 0;
+    int fullscreen_exclusive = 0;
     int show_fps = 0;
     int volume = 100;
     int fm = 0;

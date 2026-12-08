@@ -732,6 +732,8 @@ Device* make_sdlgpu_device(void* window, const char* driver, bool vsync, std::st
     if (win) {
 #ifdef __APPLE__
         static const bool mac_old = getenv("AK_MAC_FIF2_OLD") && atoi(getenv("AK_MAC_FIF2_OLD")) != 0;
+#elif defined(_WIN32)
+        static const bool mac_old = getenv("AK_WIN_FIF2_OLD") && atoi(getenv("AK_WIN_FIF2_OLD")) != 0;
 #else
         const bool mac_old = true;
 #endif

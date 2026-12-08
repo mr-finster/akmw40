@@ -671,7 +671,7 @@ struct App {
         fprintf(pace_log, "%s,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%d,%lld,%.3f,%d,%.3f,%.3f,%d\n", pace_row, events_ms, game_ms, worker_ms, draw_ms,
                 std::max(0.0, events_ms + game_ms + draw_ms - worker_ms - wait_ms), dev ? dev->frames_in_flight() : 0,
                 worker && ahead_now() ? 1 : 0, clock_pace ? 1 : 0, play ? 1 : 0, game.m.ram[sym::v_gameState & 0x1fff],
-                (wf & SDL_WINDOW_FULLSCREEN) ? 1 : 0, (wf & SDL_WINDOW_INPUT_FOCUS) ? 1 : 0, (long long)link_vsyncs, link_phase,
+                is_fullscreen() ? 1 : 0, (wf & SDL_WINDOW_INPUT_FOCUS) ? 1 : 0, (long long)link_vsyncs, link_phase,
                 ren.scene_scale_used, slew, pic_hz(), pace_new ? 1 : 0);
         pace_row[0] = 0;
     }
@@ -894,6 +894,53 @@ struct App {
     }
     std::string state_path() const { return data_dir + "quicksave.state"; }
     void save_settings() { set.keep_preset(), set.save(settings_path); }
+    std::string gpu_marker;
+    int gpu_marker_shown = 0;
+    void gpu_marker_done(const char* why) {
+        if (gpu_marker.empty()) return;
+        SDL_RemovePath(gpu_marker.c_str());
+        SDL_Log("graphics: gpu-start.crashed removed (%s)", why);
+        gpu_marker.clear();
+    }
+    bool fs_win_on = false, fs_win_max = false;
+    SDL_Rect fs_win_was{};
+    bool fs_borderless() const {
+#ifdef _WIN32
+        constexpr bool kWin = true;
+#else
+        constexpr bool kWin = false;
+#endif
+        static const bool old = getenv("AK_FS_BORDERLESS_OLD") && atoi(getenv("AK_FS_BORDERLESS_OLD")) != 0;
+        static const bool force = getenv("AK_FS_BORDERLESS") && atoi(getenv("AK_FS_BORDERLESS")) != 0;
+        return !old && !set.fullscreen_exclusive && (force || kWin);
+    }
+    bool is_fullscreen() const { return fs_win_on || (win && (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0); }
+    void set_fullscreen(bool on) {
+        SDL_Rect b{};
+        if (on && !fs_win_on && fs_borderless() && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(win), &b)) {
+            if (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) SDL_SetWindowFullscreen(win, false), SDL_SyncWindow(win);
+            fs_win_max = (SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED) != 0;
+            if (fs_win_max) SDL_RestoreWindow(win), SDL_SyncWindow(win);
+            SDL_GetWindowPosition(win, &fs_win_was.x, &fs_win_was.y);
+            SDL_GetWindowSize(win, &fs_win_was.w, &fs_win_was.h);
+            SDL_SetWindowBordered(win, false);
+            SDL_SetWindowPosition(win, b.x, b.y);
+            SDL_SetWindowSize(win, b.w, b.h + 1);
+            SDL_SyncWindow(win);
+            fs_win_on = true;
+            SDL_Log("fullscreen: a borderless window, %dx%d at %d,%d (fullscreen_exclusive=1 for the system's own)", b.w, b.h + 1, b.x, b.y);
+        } else if (!on && fs_win_on) {
+            SDL_SetWindowBordered(win, true);
+            if (fs_win_was.w > 0) SDL_SetWindowSize(win, fs_win_was.w, fs_win_was.h), SDL_SetWindowPosition(win, fs_win_was.x, fs_win_was.y);
+            if (fs_win_max) SDL_MaximizeWindow(win);
+            SDL_SyncWindow(win);
+            fs_win_on = false;
+            SDL_Log("fullscreen: off (the borderless window back to %dx%d)", fs_win_was.w, fs_win_was.h);
+        } else if (!fs_win_on) {
+            SDL_SetWindowFullscreen(win, on);
+            if (on) SDL_Log("fullscreen: the system's own");
+        }
+    }
     bool relabel = false;
     void apply_language() {
         tr::choice c;
@@ -1281,7 +1328,7 @@ struct App {
             {tr::FULLSCREEN, [this] { return on_off(set.fullscreen); },
              [this](int) {
                  set.fullscreen ^= 1, set.fullscreen_chosen = 1;
-                 SDL_SetWindowFullscreen(win, set.fullscreen != 0);
+                 set_fullscreen(set.fullscreen != 0);
              },
              nullptr},
             {tr::INTEGER_SCALING, [this] { return on_off(set.integer_scale); },
@@ -1293,6 +1340,16 @@ struct App {
             {tr::SEED, [this] { return on_off(set.show_seed); }, [this](int) { set.show_seed ^= 1; }, nullptr},
             back(display_menu),
         };
+        if (fs_borderless() || set.fullscreen_exclusive)
+            display_menu.items.insert(display_menu.items.begin() + 1,
+                {tr::FULLSCREEN_MODE, [this] { return std::string(fs_borderless() ? tr::V_BORDERLESS : tr::V_FS_STANDARD); },
+                 [this](int) {
+                     const bool was = is_fullscreen();
+                     if (was) set_fullscreen(false);
+                     set.fullscreen_exclusive = fs_borderless() ? 1 : 0;
+                     if (was) set_fullscreen(true);
+                 },
+                 nullptr});
 
         sound_menu.title = tr::M_SOUND;
         sound_menu.footer = menu.footer;
@@ -1468,9 +1525,15 @@ struct App {
                 const bool as_p1 = n == 0 || (n == lead && !pads[0]);
                 if (!as_p1 && n != 1) continue;
                 (as_p1 ? p1 : p2) |= pad_bits(g, false, n);
-                if (pad_down(g, Settings::kPause, false, n)) pause = true;
+                if (pad_down(g, Settings::kPause, false, n) && !pause) {
+                    pause = true;
+                    if (!pause_was) SDL_Log("pause pressed: P%d's controller (%s)", n + 1, SDL_GetGamepadName(g) ? SDL_GetGamepadName(g) : "?");
+                }
             }
+        if (pause && !pause_was && key_down(k, Settings::kPause)) SDL_Log("pause pressed: the keyboard");
+        pause_was = pause;
     }
+    bool pause_was = false;
     void pad_unplugged(int slot, SDL_JoystickID id) {
         static const bool old = getenv("AK_PAD_PAUSE_OLD") && atoi(getenv("AK_PAD_PAUSE_OLD")) != 0;
         if (old || !running || slot < 0 || slot > 3 || !pads[slot] || !pad_press_ms[slot]) return;
@@ -1893,6 +1956,15 @@ struct App {
         save_settings();
     }
 
+    void menu_why_key(const SDL_KeyboardEvent& e) {
+        const char* kb = SDL_GetKeyboardNameForID(e.which);
+        SDL_Log("menu opened: the key %s (keyboard %u, %s)", SDL_GetKeyName(e.key), unsigned(e.which), kb && *kb ? kb : "unnamed");
+    }
+    void menu_why_pad(const SDL_GamepadButtonEvent& e) {
+        SDL_Gamepad* g = SDL_GetGamepadFromID(e.which);
+        const char* b = SDL_GetGamepadStringForButton(SDL_GamepadButton(e.button));
+        SDL_Log("menu opened: the button %s on %s", b ? b : "?", g && SDL_GetGamepadName(g) ? SDL_GetGamepadName(g) : "?");
+    }
     void on_key(const SDL_KeyboardEvent& e) {
         const SDL_Keycode key = e.key;
         if (active_menu() && capture >= 0) {
@@ -1919,7 +1991,7 @@ struct App {
         if ((key == SDLK_RETURN && (e.mod & SDL_KMOD_ALT)) || key == SDLK_F11 ||
             (key == SDLK_F && !(e.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)))) {
             set.fullscreen ^= 1, set.fullscreen_chosen = 1;
-            SDL_SetWindowFullscreen(win, set.fullscreen != 0);
+            set_fullscreen(set.fullscreen != 0);
             save_settings();
             return;
         }
@@ -1975,7 +2047,7 @@ struct App {
         if (!binds_old()) {
             const int sc = int(e.scancode);
             bool own = true;
-            if (key == SDLK_ESCAPE || key_hit(sc, Settings::kMenu)) menu.open = true, menu_sound(menu_sfx::kSelect);
+            if (key == SDLK_ESCAPE || key_hit(sc, Settings::kMenu)) menu.open = true, menu_sound(menu_sfx::kSelect), menu_why_key(e);
             else if (key_hit(sc, Settings::kArt)) toggle_art();
             else if (key_hit(sc, Settings::kSave)) quick_save();
             else if (key_hit(sc, Settings::kLoad)) quick_load();
@@ -1986,7 +2058,7 @@ struct App {
             }
         }
         switch (key) {
-        case SDLK_ESCAPE: menu.open = true, menu_sound(menu_sfx::kSelect); break;
+        case SDLK_ESCAPE: menu.open = true, menu_sound(menu_sfx::kSelect), menu_why_key(e); break;
         case SDLK_F2: step_shader(1); say(tr::fill(tr::SAY_SHADER, {{"name", caps(set.shader)}})); break;
         case SDLK_F3: set.fx = set.fx ? 0 : 1; say(tr::fill(tr::SAY_SETTING, {{"setting", tr::SHADOWS_3D}, {"value", on_off(set.fx)}})); break;
         case SDLK_F4: set.widescreen = (set.widescreen + 1) % 6; say(tr::fill(tr::SAY_SETTING, {{"setting", tr::WIDESCREEN}, {"value", aspect_name(set.widescreen)}})); break;
@@ -2068,7 +2140,7 @@ struct App {
             return;
         }
         if (binds_old()) {
-            if (e.button == SDL_GAMEPAD_BUTTON_BACK || e.button == SDL_GAMEPAD_BUTTON_GUIDE) menu.open = true, menu_sound(menu_sfx::kSelect);
+            if (e.button == SDL_GAMEPAD_BUTTON_BACK || e.button == SDL_GAMEPAD_BUTTON_GUIDE) menu.open = true, menu_sound(menu_sfx::kSelect), menu_why_pad(e);
             if (e.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || e.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) toggle_art();
             return;
         }
@@ -2076,7 +2148,7 @@ struct App {
         const int pl = player_of(pad_dev(e.which) - 1);
         if (!g || pl < 0) return;
         const int btn = by_label(g, e.button);
-        if (e.button == SDL_GAMEPAD_BUTTON_GUIDE || pad_is(g, btn, Settings::kMenu, pl)) menu.open = true, menu_sound(menu_sfx::kSelect);
+        if (e.button == SDL_GAMEPAD_BUTTON_GUIDE || pad_is(g, btn, Settings::kMenu, pl)) menu.open = true, menu_sound(menu_sfx::kSelect), menu_why_pad(e);
         else if (pad_is(g, btn, Settings::kArt, pl)) toggle_art();
         else if (game.arena.on()) return;
         else if (pad_is(g, btn, Settings::kSave, pl)) quick_save();
@@ -2632,6 +2704,7 @@ struct App {
             next_ns = std::max(next_ns, now_ns) + uint64_t(1e9 / cap_fps);
         }
         if (fresh) fps_n++;
+        if (fresh && !gpu_marker.empty() && ++gpu_marker_shown >= 180) gpu_marker_done("180 pictures shown");
         if (fresh && pk_live) pk_new5++;
         const double now_s = SDL_GetTicks() / 1000.0;
         if (now_s - fps_t >= 0.5) {
@@ -2817,17 +2890,43 @@ int main(int argc, char** argv) {
         win_w0 = ws.w, win_h0 = ws.h;
         SDL_Log("first window %dx%d (the display's scale %.2f, usable area %dx%d)", win_w0, win_h0, double(cs), ub.w, ub.h);
     }
-    const bool want_gl = want && !strcmp(want, "opengl");
+    const std::string gpu_marker = a.data_dir + "gpu-start.crashed";
+#ifdef _WIN32
+    constexpr bool kMarkerHere = true;
+#else
+    constexpr bool kMarkerHere = false;
+#endif
+    const bool use_marker = !want && !(getenv("AK_GPU_MARKER_OLD") && atoi(getenv("AK_GPU_MARKER_OLD")) != 0) &&
+                            (kMarkerHere || (getenv("AK_GPU_MARKER") && atoi(getenv("AK_GPU_MARKER")) != 0));
+    bool gpu_crashed_before = false;
+    if (use_marker) {
+        size_t n = 0;
+        if (void* d = SDL_LoadFile(gpu_marker.c_str(), &n)) {
+            const std::string b(static_cast<const char*>(d), n);
+            SDL_free(d);
+            if (b == App::kBuildId) {
+                gpu_crashed_before = true;
+                SDL_Log("graphics: the GPU (SDL_GPU) crashed the game starting before (%s is there): OpenGL; delete it to try the GPU again",
+                        gpu_marker.c_str());
+            } else {
+                SDL_RemovePath(gpu_marker.c_str());
+                SDL_Log("graphics: another build's gpu-start.crashed (%s): deleted, the GPU tried again", b.c_str());
+            }
+        }
+    }
+    const bool want_gl = (want && !strcmp(want, "opengl")) || gpu_crashed_before;
     const SDL_WindowFlags dpi = getenv("AK_LOW_DPI") && atoi(getenv("AK_LOW_DPI")) != 0 ? 0 : SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!want_gl && gfx::have_sdlgpu()) {
         a.win = SDL_CreateWindow(kTitle, win_w0, win_h0, SDL_WINDOW_RESIZABLE | dpi);
         if (a.win) {
+            if (use_marker && SDL_SaveFile(gpu_marker.c_str(), App::kBuildId, strlen(App::kBuildId))) a.gpu_marker = gpu_marker;
             a.dev.reset(gfx::make_sdlgpu_device(a.win, want, a.set.vsync != 0, &err));
             if (a.dev && !a.ren.init(a.dev.get(), &err)) {
                 a.ren.shutdown();
                 a.dev.reset();
             }
             if (!a.dev) {
+                a.gpu_marker_done("SDL_GPU refused cleanly");
                 SDL_Log("SDL_GPU: %s: OpenGL instead", err.c_str());
                 SDL_DestroyWindow(a.win);
                 a.win = nullptr;
@@ -2880,6 +2979,9 @@ int main(int argc, char** argv) {
 #ifdef __APPLE__
     a.fif_auto = !getenv("AK_FRAMES_IN_FLIGHT") && !(getenv("AK_MAC_FIF2_OLD") && atoi(getenv("AK_MAC_FIF2_OLD")) != 0) &&
                  a.dev->frames_in_flight() == 2 && a.refresh >= 90;
+#elif defined(_WIN32)
+    a.fif_auto = !getenv("AK_FRAMES_IN_FLIGHT") && !(getenv("AK_WIN_FIF2_OLD") && atoi(getenv("AK_WIN_FIF2_OLD")) != 0) &&
+                 a.dev->frames_in_flight() == 2 && a.refresh >= 90;
 #endif
     {
         int pw = 0, ph = 0, ww = 0, wh = 0;
@@ -2887,8 +2989,8 @@ int main(int argc, char** argv) {
         SDL_GetWindowSizeInPixels(a.win, &pw, &ph);
         SDL_Log("window: %dx%d points, %dx%d pixels (density %.2f)", ww, wh, pw, ph, double(SDL_GetWindowPixelDensity(a.win)));
     }
-    if (const char* fs = getenv("AK_FULLSCREEN")) SDL_SetWindowFullscreen(a.win, atoi(fs) != 0);
-    else if (a.set.fullscreen) SDL_SetWindowFullscreen(a.win, true);
+    if (const char* fs = getenv("AK_FULLSCREEN")) a.set_fullscreen(atoi(fs) != 0);
+    else if (a.set.fullscreen) a.set_fullscreen(true);
 #ifdef __APPLE__
     if (front_ask) SDL_RaiseWindow(a.win);
     double front_t0 = front_ask ? double(SDL_GetTicks()) / 1000.0 : -1.0, front_next = 0.0;
@@ -3088,7 +3190,7 @@ int main(int argc, char** argv) {
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
                 a.scale_trial_restart(e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? "fullscreen" : "out of fullscreen");
-                if (const int fs = e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? 1 : 0; a.set.fullscreen != fs && !getenv("AK_FULLSCREEN"))
+                if (const int fs = e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? 1 : 0; a.set.fullscreen != fs && !getenv("AK_FULLSCREEN") && !a.fs_win_on)
                     a.set.fullscreen = fs, a.set.fullscreen_chosen |= steam_deck() ? 0 : 1, a.save_settings();
                 if (getenv("AK_PACE_LOG") || getenv("AK_DISPLAY_INFO"))
                     macdiag::display_info(a.win, e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? "fullscreen" : "out of fullscreen");
@@ -3736,6 +3838,7 @@ int main(int argc, char** argv) {
         }
     }
     a.stop_pack();
+    a.gpu_marker_done("a quit");
     a.save_settings();
     a.ren.shutdown();
     a.dev.reset();

@@ -598,6 +598,7 @@ Everything's in the menu (Esc) and saved in `settings.ini`.
 | | Food | **Rice ball**, Hamburger |
 | | Shader | **Sharp**, CRT scanlines, CRT curved, LCD, Composite, each with its own settings |
 | Screen | Fullscreen, Integer scaling, Show frame rate, Run timer | **Off** |
+| | Fullscreen mode (Windows) | **Borderless** (a window over the whole screen), Standard (Windows' own fullscreen) |
 | | Frame rate | **The screen's** (for example `120 (SCREEN)`), `60 (ORIGINAL)` |
 | Sound | Volume | **100%**, in steps of 10 |
 | | Music | **Original (PSG)**, FM (YM2413) |

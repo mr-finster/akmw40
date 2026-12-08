@@ -80,6 +80,7 @@ void Settings::load(const std::string& path) {
         else if (k == "art") art = i >= 0 && i <= 2 ? i : 1;
         else if (k == "fullscreen") fullscreen = i;
         else if (k == "fullscreen_chosen") fullscreen_chosen = i ? 1 : 0;
+        else if (k == "fullscreen_exclusive") fullscreen_exclusive = i ? 1 : 0;
         else if (k == "show_fps") show_fps = i;
         else if (k == "volume") volume = i;
         else if (k == "fm_music") fm = i ? 1 : 0;
@@ -152,6 +153,7 @@ void Settings::save(const std::string& path) const {
     fprintf(f, "arena_cpu=%d\narena_time=%d\narena_stage=%d\narena_teams=%d\n", arena_cpu, arena_time, arena_stage, arena_teams);
     fprintf(f, "run_length=%d\nrun_interludes=%d\nrun_lives=%d\nrun_timer=%d\nrun_seed_hud=%d\nrewind=%d\nfm_music=%d\n", run_length, run_interludes, run_lives, timer, show_seed, rewind, fm);
     fprintf(f, "pack_ask=%d\nfullscreen_chosen=%d\nfps=%d\n", pack_ask, fullscreen_chosen, fps);
+    if (fullscreen_exclusive) fprintf(f, "fullscreen_exclusive=1\n");
     for (int q = 0; q < 4; q++) fprintf(f, "rumble%d=%d\n", q + 1, rumble[q]);
     for (int k = 0; k < 4; k++) fprintf(f, "swap_p%d=%d\n", k + 1, swap_buttons[k]);
     for (auto& [k, v] : shader_params) fprintf(f, "param.%s=%g\n", k.c_str(), v);
