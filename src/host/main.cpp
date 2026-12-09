@@ -1,6 +1,8 @@
 #include <SDL3/SDL.h>
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 #include <SDL3/SDL_main.h>
+#endif
+#ifdef _WIN32
 extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
 #endif
 #include <algorithm>
@@ -19,6 +21,14 @@ extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
 #include <vector>
 #include "../engine/hooks.h"
 #include "../pack/packgen.h"
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+EM_ASYNC_JS(void, web_next_frame, (), { await new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); });
+EM_JS(void, web_pick_rom, (), { if (Module.akPickRom) Module.akPickRom(); });
+EM_JS(void, web_sync, (), { if (Module.akSync) Module.akSync(); });
+EM_JS(void, web_rom_loaded, (), { if (Module.akRomLoaded) Module.akRomLoaded(); });
+#endif
 
 #ifdef __APPLE__
 extern "C" void* objc_autoreleasePoolPush(void);
@@ -242,12 +252,189 @@ struct App {
         if (out.size() < at + n) out.resize(at + n, 0);
         for (size_t i = 0; i < n; i++) out[at + i] = int16_t(std::clamp(int(out[at + i]) + int(s[i]), -32768, 32767));
     }
+    bool key_tap[SDL_SCANCODE_COUNT] = {};
+    bool btn_tap[4][SDL_GAMEPAD_BUTTON_COUNT] = {};
+    bool any_tap = false;
+    static bool tap_old() {
+        static const bool o = getenv("AK_TAP_OLD") && atoi(getenv("AK_TAP_OLD")) != 0;
+        return o;
+    }
+    void clear_taps() {
+        if (!any_tap) return;
+        std::fill_n(key_tap, SDL_SCANCODE_COUNT, false);
+        for (auto& b : btn_tap) std::fill_n(b, SDL_GAMEPAD_BUTTON_COUNT, false);
+        any_tap = false;
+    }
     const bool* keys() const {
         const bool* k = SDL_GetKeyboardState(nullptr);
-        if (rec.script.empty()) return k;
+        if (rec.script.empty() && !touch.any && !any_tap) return k;
         Rec& r = const_cast<Rec&>(rec);
-        for (int i = 0; i < SDL_SCANCODE_COUNT; i++) r.merged[i] = k[i] || r.held[i];
+        for (int i = 0; i < SDL_SCANCODE_COUNT; i++) r.merged[i] = k[i] || r.held[i] || touch.held[i] > 0 || key_tap[i];
         return r.merged;
+    }
+    bool pad_btn(SDL_Gamepad* g, int b) const {
+        if (SDL_GetGamepadButton(g, SDL_GamepadButton(b))) return true;
+        if (!any_tap || b < 0 || b >= SDL_GAMEPAD_BUTTON_COUNT) return false;
+        for (int i = 0; i < 4; i++)
+            if (pads[i] == g) return btn_tap[i][b];
+        return false;
+    }
+    static constexpr SDL_KeyboardID kTouchKeyboard = 0x70c4;
+    struct Touch {
+        bool on = false, any = false;
+        int held[SDL_SCANCODE_COUNT] = {};
+        std::map<SDL_FingerID, std::vector<int>> fingers;
+        float pad_x = 0, pad_y = 0, pad_r = 0;
+        float btn[4][4] = {};
+    } touch;
+    struct TouchMap { SDL_Scancode sc[4]; std::string name[4]; };
+    int touch_screen() {
+        const int gs = loaded ? game.m.ram[sym::v_gameState & 0x1fff] & 0x0f : -1;
+        if (active_menu()) return 1;
+        if (lobby.open) return 2;
+        if (run_setup.open) return 3;
+        if (!loaded) return 4;
+        if (!game.arena.on() && gs <= sym::STATE_TITLE_FROM_DEMO) return front >= 0 ? 6 : 5;
+        if (gs == sym::STATE_MAP) return 7;
+        if (gs == sym::STATE_TEXT_BOX) return 8;
+        return 0;
+    }
+    int touch_screen_was = -1;
+    uint64_t touch_screen_since = 0;
+    void touch_screen_tick() {
+        if (const int sc = touch_screen(); sc != touch_screen_was) touch_screen_was = sc, touch_screen_since = SDL_GetTicksNS();
+    }
+    TouchMap touch_map() {
+        const int gs = loaded ? game.m.ram[sym::v_gameState & 0x1fff] & 0x0f : -1;
+        const auto Z = SDL_SCANCODE_Z, X = SDL_SCANCODE_X, Esc = SDL_SCANCODE_ESCAPE, Ent = SDL_SCANCODE_RETURN;
+        const std::string ok = caps(tr::MSG_OK), back = caps(tr::BACK), menu = caps(tr::BIND_MENU);
+        if (active_menu()) return {{Z, X, Esc, Ent}, {ok, back, back, ok}};
+        if (lobby.open || run_setup.open) return {{Z, Esc, Esc, Ent}, {ok, back, back, caps(tr::START)}};
+        if (!loaded) return {{Ent, Ent, Esc, Ent}, {ok, ok, menu, ok}};
+        if (!game.arena.on() && gs <= sym::STATE_TITLE_FROM_DEMO) return {{Z, X, Esc, Ent}, {ok, ok, menu, ok}};
+        if (gs == sym::STATE_MAP) return {{Z, X, Esc, Ent}, {ok, ok, menu, caps(tr::M_RESUME)}};
+        if (gs == sym::STATE_TEXT_BOX) return {{Z, X, Esc, Ent}, {ok, ok, menu, caps(tr::BIND_PAUSE)}};
+        return {{Z, X, Esc, Ent}, {caps(tr::BIND_PUNCH), caps(tr::BIND_JUMP), menu, caps(tr::BIND_PAUSE)}};
+    }
+    void touch_layout(int w, int h) {
+        const float u = float(std::min(w, h)) * 0.13f;
+        touch.pad_r = u * 1.45f, touch.pad_x = u * 0.35f + touch.pad_r, touch.pad_y = float(h) - u * 0.35f - touch.pad_r;
+        const float b = u * 1.25f;
+        auto at = [&](int i, float x, float y, float bw, float bh) { touch.btn[i][0] = x, touch.btn[i][1] = y, touch.btn[i][2] = bw, touch.btn[i][3] = bh; };
+        at(0, float(w) - u * 0.35f - b * 2.2f, float(h) - u * 0.35f - b, b, b);
+        at(1, float(w) - u * 0.35f - b, float(h) - u * 0.35f - b * 1.9f, b, b);
+        const float my = h > w ? touch.pad_y - touch.pad_r * 1.25f - u * 0.9f : float(h) - u * 0.75f;
+        at(2, float(w) / 2 - u * 1.9f, my, u * 1.6f, u * 0.55f);
+        at(3, float(w) / 2 + u * 0.3f, my, u * 1.6f, u * 0.55f);
+    }
+    void touch_key(int sc, bool down) {
+        int& n = touch.held[sc];
+        const bool was = n > 0;
+        n = std::max(0, n + (down ? 1 : -1));
+        if (was == (n > 0)) return;
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, e.key.scancode = SDL_Scancode(sc);
+        e.key.key = SDL_GetKeyFromScancode(SDL_Scancode(sc), 0, false), e.key.down = down;
+        e.key.windowID = SDL_GetWindowID(win), e.key.which = kTouchKeyboard, e.key.timestamp = SDL_GetTicksNS();
+        SDL_PushEvent(&e);
+    }
+    std::vector<int> touch_keys_at(float x, float y) {
+        std::vector<int> ks;
+        const float dx = x - touch.pad_x, dy = y - touch.pad_y, d = std::hypot(dx, dy);
+        if (d <= touch.pad_r * 1.25f) {
+            if (d < touch.pad_r * 0.18f) return ks;
+            const float a = std::atan2(dy, dx) * 57.29578f;
+            if (a > -67.5f && a < 67.5f) ks.push_back(SDL_SCANCODE_RIGHT);
+            if (a > 22.5f && a < 157.5f) ks.push_back(SDL_SCANCODE_DOWN);
+            if (a > 112.5f || a < -112.5f) ks.push_back(SDL_SCANCODE_LEFT);
+            if (a > -157.5f && a < -22.5f) ks.push_back(SDL_SCANCODE_UP);
+            return ks;
+        }
+        const TouchMap tm = touch_map();
+        for (int i = 0; i < 4; i++) {
+            const float* r = touch.btn[i], m = r[3] * 0.2f;
+            if (x >= r[0] - m && x < r[0] + r[2] + m && y >= r[1] - m && y < r[1] + r[3] + m) ks.push_back(tm.sc[i]);
+        }
+        return ks;
+    }
+    void on_finger(const SDL_TouchFingerEvent& e) {
+#ifdef __EMSCRIPTEN__
+        static const bool here = !(getenv("AK_TOUCH") && atoi(getenv("AK_TOUCH")) == 0);
+        if (!here) return;
+#endif
+        if (!touch.on && e.type == SDL_EVENT_FINGER_DOWN) touch.on = true;
+        if (!touch.on) return;
+        int pw = 1, ph = 1;
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
+        touch_layout(pw, ph);
+        std::vector<int>& was = touch.fingers[e.fingerID];
+        std::vector<int> now;
+        if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION) now = touch_keys_at(e.x * float(pw), e.y * float(ph));
+        auto arrow = [](int k) { return k == SDL_SCANCODE_UP || k == SDL_SCANCODE_DOWN || k == SDL_SCANCODE_LEFT || k == SDL_SCANCODE_RIGHT; };
+        if (e.type == SDL_EVENT_FINGER_MOTION && !was.empty() && !now.empty() && !arrow(was[0])) return;
+        for (int k : now) if (std::find(was.begin(), was.end(), k) == was.end()) touch_key(k, true);
+        for (int k : was) if (std::find(now.begin(), now.end(), k) == now.end()) touch_key(k, false);
+        if (now.empty()) touch.fingers.erase(e.fingerID); else was = now;
+        touch.any = false;
+        for (int n : touch.held) touch.any |= n > 0;
+    }
+    void touch_off() {
+        if (!touch.on) return;
+        for (auto& [f, ks] : touch.fingers) for (int k : ks) touch_key(k, false);
+        touch.fingers.clear(), touch.on = touch.any = false;
+    }
+    void touch_disc(int w, int h, float cx, float cy, float r, float r_in, uint32_t c) {
+        const float step = std::max(1.0f, r / 40.0f);
+        for (float y = -r; y < r; y += step) {
+            const float m = y + step * 0.5f, wo = std::sqrt(std::max(0.0f, r * r - m * m));
+            const float wi = std::fabs(m) < r_in ? std::sqrt(r_in * r_in - m * m) : 0.0f;
+            if (wi <= 0) ren.draw_rect(w, h, cx - wo, cy + y, wo * 2, step, c);
+            else ren.draw_rect(w, h, cx - wo, cy + y, wo - wi, step, c), ren.draw_rect(w, h, cx + wi, cy + y, wo - wi, step, c);
+        }
+    }
+    void touch_pill(int w, int h, const float* b, uint32_t c) {
+        const float r = b[3] / 2, step = std::max(1.0f, r / 30.0f);
+        ren.draw_rect(w, h, b[0] + r, b[1], b[2] - 2 * r, b[3], c);
+        for (float y = -r; y < r; y += step) {
+            const float m = y + step * 0.5f, wo = std::sqrt(std::max(0.0f, r * r - m * m));
+            ren.draw_rect(w, h, b[0] + r - wo, b[1] + r + y, wo, step, c);
+            ren.draw_rect(w, h, b[0] + b[2] - r, b[1] + r + y, wo, step, c);
+        }
+    }
+    void draw_touch(int w, int h, float k) {
+        if (!touch.on) return;
+        touch_layout(w, h);
+        const float ring = std::max(2.0f, std::round(float(std::min(w, h)) / 300.0f));
+        const float r = touch.pad_r, cx = touch.pad_x, cy = touch.pad_y, arm = r * 0.30f, reach = r * 0.82f;
+        touch_disc(w, h, cx, cy, r, 0, 0x0000004c);
+        touch_disc(w, h, cx, cy, r, r - ring, 0xffffff40);
+        ren.draw_rect(w, h, cx - arm, cy - reach, arm * 2, reach * 2, 0xffffff2a);
+        ren.draw_rect(w, h, cx - reach, cy - arm, reach - arm, arm * 2, 0xffffff2a);
+        ren.draw_rect(w, h, cx + arm, cy - arm, reach - arm, arm * 2, 0xffffff2a);
+        auto lit = [&](SDL_Scancode sc, float x, float y, float ww, float hh) { if (touch.held[sc] > 0) ren.draw_rect(w, h, x, y, ww, hh, 0xffffff50); };
+        lit(SDL_SCANCODE_UP, cx - arm, cy - reach, arm * 2, reach - arm);
+        lit(SDL_SCANCODE_DOWN, cx - arm, cy + arm, arm * 2, reach - arm);
+        lit(SDL_SCANCODE_LEFT, cx - reach, cy - arm, reach - arm, arm * 2);
+        lit(SDL_SCANCODE_RIGHT, cx + arm, cy - arm, reach - arm, arm * 2);
+        const TouchMap tm = touch_map();
+        auto fit = [&](int i) {
+            const float room = (i < 2 ? 0.66f : 0.72f) * touch.btn[i][2], one = render::Renderer::text_width(tm.name[i], 1.0f);
+            return std::clamp(std::floor(room / std::max(1.0f, one)), 1.0f, std::max(2.0f, std::floor(k)));
+        };
+        const float tk_round = std::min(fit(0), fit(1)), tk_bar = std::min(fit(2), fit(3));
+        for (int i = 0; i < 4; i++) {
+            const float* b = touch.btn[i];
+            const bool down = touch.held[tm.sc[i]] > 0;
+            if (i < 2) {
+                const float br = b[2] / 2, bx = b[0] + br, by = b[1] + br;
+                touch_disc(w, h, bx, by, br, 0, down ? 0xffffff60 : 0x0000004c);
+                touch_disc(w, h, bx, by, br, br - ring, down ? 0xffffffc0 : 0xffffff50);
+            } else {
+                touch_pill(w, h, b, down ? 0xffffff70 : 0xffffff2e);
+            }
+            const float tk = i < 2 ? tk_round : tk_bar, tw = render::Renderer::text_width(tm.name[i], tk);
+            ren.draw_text(w, h, {std::round(b[0] + (b[2] - tw) / 2), std::round(b[1] + (b[3] - 7 * tk) / 2), tk, 0xffffffe0, tm.name[i]});
+        }
     }
     void rec_script() {
         for (int sc = 0; sc < SDL_SCANCODE_COUNT; sc++)
@@ -260,11 +447,12 @@ struct App {
             }
         for (size_t i = 0; i < rec.script.size(); i++)
             if (const auto& [f, sc] = rec.script[i]; f == rec.frame) {
-                rec.held[sc] = true, rec.held_until[sc] = int(f + rec.hold[i]);
+                if (rec.hold[i] > 0) rec.held[sc] = true, rec.held_until[sc] = int(f + rec.hold[i]);
                 SDL_Event e{};
                 e.type = SDL_EVENT_KEY_DOWN, e.key.scancode = SDL_Scancode(sc), e.key.key = SDL_GetKeyFromScancode(SDL_Scancode(sc), 0, false);
                 e.key.down = true, e.key.windowID = SDL_GetWindowID(win);
                 SDL_PushEvent(&e);
+                if (rec.hold[i] == 0) e.type = SDL_EVENT_KEY_UP, e.key.down = false, SDL_PushEvent(&e);
             }
         for (const auto& [f, act] : rec.acts) {
             if (f != rec.frame) continue;
@@ -703,6 +891,8 @@ struct App {
     uint64_t toast_until = 0;
     double acc = 0;
     bool input_held = false;
+    bool held_block = false, blk_pause = false;
+    uint8_t blk_p1 = 0, blk_p2 = 0, blk_ap[4] = {};
     int front = -1;
     int front_last = 0;
     int last_dev = 0;
@@ -836,6 +1026,30 @@ struct App {
         pack_menu.open = false;
         SDL_Log("16-bit art: not now");
     }
+    bool shaders_wait() {
+#ifdef __EMSCRIPTEN__
+        return loaded && !ren.art_ready() && !ren.art_failed();
+#else
+        return false;
+#endif
+    }
+    void draw_shaders_progress(int w, int h, float k) {
+        ren.draw_rect(w, h, 0, 0, float(w), float(h), 0x000000ff);
+        auto centred = [&](float y, float size, uint32_t c, const std::string& t) {
+            ren.draw_text(w, h, {std::round((w - render::Renderer::text_width(t, size)) / 2), y, size, c, t});
+        };
+        centred(h * 0.30f, k * 1.5f, 0xffffffff, caps(kTitle));
+        centred(h * 0.42f, k, 0xffff55ff, tr::SHADERS_PREPARING);
+        float secs = 0;
+        const double frac = std::clamp(double(ren.art_progress(&secs)), 0.0, 1.0);
+        const float bw = std::min(w * 0.6f, 400 * k), bh = 10 * k, bx = (w - bw) / 2, by = h * 0.58f;
+        ren.draw_rect(w, h, bx - k, by - k, bw + 2 * k, bh + 2 * k, 0xffffffff);
+        ren.draw_rect(w, h, bx, by, bw, bh, 0x000000ff);
+        ren.draw_rect(w, h, bx + k, by + k, float(std::floor((bw - 2 * k) * frac)), bh - 2 * k, 0x0055aaff);
+        char b[64];
+        snprintf(b, sizeof b, "%d%%   %d:%02d", int(frac * 100), int(secs) / 60, int(secs) % 60);
+        centred(by + bh + 8 * k, k, 0xffffffff, b);
+    }
     void draw_pack_progress(int w, int h, float k) {
         ren.draw_rect(w, h, 0, 0, float(w), float(h), 0x000000ff);
         auto centred = [&](float y, float size, uint32_t c, const std::string& t) {
@@ -893,7 +1107,12 @@ struct App {
         toast_until = SDL_GetTicks() + 2500;
     }
     std::string state_path() const { return data_dir + "quicksave.state"; }
-    void save_settings() { set.keep_preset(), set.save(settings_path); }
+    void save_settings() {
+        set.keep_preset(), set.save(settings_path);
+#ifdef __EMSCRIPTEN__
+        web_sync();
+#endif
+    }
     std::string gpu_marker;
     int gpu_marker_shown = 0;
     void gpu_marker_done(const char* why) {
@@ -1190,6 +1409,9 @@ struct App {
             if (new_food && burger) say(tr::SAY_BURGER);
             lobby.open = run_setup.open = false, front = -1, want_front = false, input_held = true;
             loaded = true, play_settle = 1;
+#ifdef __EMSCRIPTEN__
+            web_rom_loaded();
+#endif
             use_rom_font();
             set.rom = keep_rom(path, rom, inner);
             save_settings();
@@ -1225,6 +1447,11 @@ struct App {
     }
     void ask_rom() {
         if (dialog_open) return;
+#ifdef __EMSCRIPTEN__
+        SDL_Log("ROM: the page's file picker asked to open");
+        web_pick_rom();
+        return;
+#endif
         dialog_open = true;
         SDL_Log("ROM: the file picker asked to open");
         static std::string names[2];
@@ -1238,7 +1465,11 @@ struct App {
                 if (files && files[0]) pending_rom = files[0];
                 dialog_open = false;
             },
+#ifdef __ANDROID__
+            nullptr, win, nullptr, 0, nullptr, false);
+#else
             nullptr, win, filters, 2, nullptr, false);
+#endif
     }
 
     void build_menu() {
@@ -1604,7 +1835,7 @@ struct App {
                     if (pads[i] == g) return trig_down[i][t];
             return SDL_GetGamepadAxis(g, t ? SDL_GAMEPAD_AXIS_RIGHT_TRIGGER : SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000;
         }
-        return SDL_GetGamepadButton(g, SDL_GamepadButton(btn));
+        return pad_btn(g, btn);
     }
     int pad_button(SDL_Gamepad* g, int b, int pl) const {
         pl &= 3;
@@ -1628,9 +1859,9 @@ struct App {
                 return true;
         }
         if (!def) return false;
-        if (b == Settings::kPunch) return pad_owner(pl, SDL_GAMEPAD_BUTTON_EAST) < 0 && SDL_GetGamepadButton(g, SDL_GamepadButton(by_label(g, SDL_GAMEPAD_BUTTON_EAST)));
+        if (b == Settings::kPunch) return pad_owner(pl, SDL_GAMEPAD_BUTTON_EAST) < 0 && pad_btn(g, by_label(g, SDL_GAMEPAD_BUTTON_EAST));
         if (b == Settings::kJump)
-            return pad_owner(pl, SDL_GAMEPAD_BUTTON_NORTH) < 0 && SDL_GetGamepadButton(g, SDL_GamepadButton(by_label(g, SDL_GAMEPAD_BUTTON_NORTH)));
+            return pad_owner(pl, SDL_GAMEPAD_BUTTON_NORTH) < 0 && pad_btn(g, by_label(g, SDL_GAMEPAD_BUTTON_NORTH));
         return false;
     }
     uint8_t pad_bits(SDL_Gamepad* g, bool arena, int pl) const {
@@ -1966,6 +2197,8 @@ struct App {
         SDL_Log("menu opened: the button %s on %s", b ? b : "?", g && SDL_GetGamepadName(g) ? SDL_GetGamepadName(g) : "?");
     }
     void on_key(const SDL_KeyboardEvent& e) {
+        touch_screen_tick();
+        if (e.which == kTouchKeyboard && e.down && e.timestamp < touch_screen_since) return;
         const SDL_Keycode key = e.key;
         if (active_menu() && capture >= 0) {
             if (e.repeat) return;
@@ -2320,7 +2553,8 @@ struct App {
                 if (worker) worker_want = true, pump_worker();
                 else game.build_picture(), ren.set_frame(*game.cur, game.m.vdp.fb);
             }
-            input_held = true;
+            input_held = true, held_block = false;
+            clear_taps();
             return;
         }
         pk_live = true;
@@ -2363,9 +2597,25 @@ struct App {
             uint8_t ap[4] = {};
             const bool arena_read = game.arena.on();
             if (arena_read) read_arena_pads(ap);
-            if (input_held) {
-                if (p1 || p2 || pause || ap[0] || ap[1] || ap[2] || ap[3]) p1 = p2 = 0, pause = false, std::fill_n(ap, 4, uint8_t(0));
-                else input_held = false;
+            clear_taps();
+            static const bool held_old = getenv("AK_HELD_OLD") && atoi(getenv("AK_HELD_OLD")) != 0;
+            if (held_old) {
+                if (input_held) {
+                    if (p1 || p2 || pause || ap[0] || ap[1] || ap[2] || ap[3]) p1 = p2 = 0, pause = false, std::fill_n(ap, 4, uint8_t(0));
+                    else input_held = false;
+                }
+            } else {
+                constexpr uint8_t kButtons = sms::kB1 | sms::kB2;
+                if (input_held && !held_block)
+                    held_block = true, blk_p1 = p1 & kButtons, blk_p2 = p2 & kButtons, blk_pause = pause,
+                    std::transform(ap, ap + 4, blk_ap, [](uint8_t v) { return uint8_t(v & kButtons); });
+                if (held_block) {
+                    blk_p1 &= p1, blk_p2 &= p2, blk_pause = blk_pause && pause;
+                    for (int i = 0; i < 4; i++) blk_ap[i] &= ap[i];
+                    p1 &= uint8_t(~blk_p1), p2 &= uint8_t(~blk_p2), pause = pause && !blk_pause;
+                    for (int i = 0; i < 4; i++) ap[i] &= uint8_t(~blk_ap[i]);
+                    if (!blk_p1 && !blk_p2 && !blk_pause && !blk_ap[0] && !blk_ap[1] && !blk_ap[2] && !blk_ap[3]) held_block = false, input_held = false;
+                }
             }
             if (reset_pending) {
                 if (input_held && reset_pending++ < 60) break;
@@ -2428,7 +2678,14 @@ struct App {
                 if (fast) ffsound::squeeze(s, ffsound::kSpeed);
                 SDL_LockAudioStream(audio);
                 snd.floor = hidden ? cushion::kHidden : cushion::kNormal;
-                if (SDL_GetAudioStreamQueued(audio) / 4 > snd.target * 4) SDL_ClearAudioStream(audio), snd.on_clear();
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+                constexpr float kTooDeep = 1.5f;
+                const float slack = 1024;
+#else
+                constexpr float kTooDeep = 4;
+                const float slack = 0;
+#endif
+                if (SDL_GetAudioStreamQueued(audio) / 4 > snd.target * kTooDeep + slack) SDL_ClearAudioStream(audio), snd.on_clear();
                 const int n = int(s.size() / 2);
                 const cushion::Cushion::Put p = snd.on_put(SDL_GetAudioStreamQueued(audio) / 4, s.data(), n,
                                                            int(cushion::kRate * step));
@@ -2617,12 +2874,41 @@ struct App {
         if (const render::Frame::Hud* hn = loaded && reset_fx != 1 ? hud_now() : nullptr; hn && (set.hud || hn->end_on || hn->count >= 0 || !hn->banner.empty())) draw_hud(ren, w, h, *hn, fast_shown);
         if (const render::Frame::Hud* hn = loaded && reset_fx != 1 ? hud_now() : nullptr) draw_marks(ren, w, h, *hn);
         if (reset_fx == 1 && !quit_iris && now_ms() - reset_fx_t0 >= kIrisMs) reset_to_title(), reset_fx = 2, reset_fx_t0 = now_ms(), reset_black = true;
-        const float k = std::clamp(float(h) / 360.0f, 1.5f, 4.0f);
+        const float k = std::clamp(std::min(float(h) / 360.0f, h > w ? float(w) / 360.0f : 1e9f), 1.5f, 4.0f);
         if (pack_making) draw_pack_progress(w, h, k);
+        else if (shaders_wait()) draw_shaders_progress(w, h, k);
         if (!loaded) {
-            const std::string a = tr::ROM_CHOOSE, b = tr::ROM_WHICH;
-            ren.draw_text(w, h, {(w - render::Renderer::text_width(a, k)) / 2, h / 2 - 12 * k, k, 0xffffffff, a});
-            ren.draw_text(w, h, {(w - render::Renderer::text_width(b, k)) / 2, h / 2 + 2 * k, k, 0xa0a8b8ff, b});
+            const float room = float(w) - 8 * k;
+            auto lines = [&](const std::string& t) {
+                std::vector<std::string> out;
+                std::string cur;
+                size_t i = 0;
+                while (i <= t.size()) {
+                    const size_t j = std::min(t.find(' ', i), t.size());
+                    const std::string word = t.substr(i, j - i);
+                    const std::string next = cur.empty() ? word : cur + " " + word;
+                    if (!cur.empty() && render::Renderer::text_width(next, k) > room) out.push_back(cur), cur = word;
+                    else cur = next;
+                    i = j + 1;
+                }
+                out.push_back(cur);
+                if (out.size() == 2) {
+                    float best = 1e9f;
+                    for (size_t p = t.find(' '); p != std::string::npos; p = t.find(' ', p + 1)) {
+                        const float m = std::max(render::Renderer::text_width(t.substr(0, p), k), render::Renderer::text_width(t.substr(p + 1), k));
+                        if (m <= room && m < best) best = m, out = {t.substr(0, p), t.substr(p + 1)};
+                    }
+                }
+                return out;
+            };
+            auto put = [&](const std::string& t, float y, uint32_t c) {
+                const float tk = render::Renderer::text_width(t, k) <= room ? k : std::max(1.0f, std::floor(room / std::max(1.0f, render::Renderer::text_width(t, 1.0f))));
+                ren.draw_text(w, h, {std::round((w - render::Renderer::text_width(t, tk)) / 2), y, tk, c, t});
+            };
+            const std::vector<std::string> la = lines(tr::ROM_CHOOSE), lb = lines(tr::ROM_WHICH);
+            for (size_t i = 0; i < la.size(); i++) put(la[i], h / 2 - 12 * k - float(la.size() - 1 - i) * 11 * k, 0xffffffff);
+            for (size_t i = 0; i < lb.size(); i++) put(lb[i], h / 2 + 2 * k + float(i) * 11 * k, 0xa0a8b8ff);
+            const float below = float(lb.size() - 1) * 11 * k;
             float mx = 0, my = 0;
             SDL_GetMouseState(&mx, &my);
             int ww = 1, wh = 1;
@@ -2630,7 +2916,7 @@ struct App {
             mx *= float(w) / float(std::max(1, ww)), my *= float(h) / float(std::max(1, wh));
             const float* rb = rom_btn;
             const bool over = mx >= rb[0] && mx < rb[0] + rb[2] && my >= rb[1] && my < rb[1] + rb[3];
-            draw_button(ren, w, h, w / 2.0f, h / 2 + 22 * k, k, tr::ROM_OPEN, over, rom_btn);
+            draw_button(ren, w, h, w / 2.0f, h / 2 + 22 * k + below, k, tr::ROM_OPEN, over, rom_btn);
         }
         if (front >= 0 && !v.enhanced) {
             const std::string t = "< " + game.options.mode_word[front & 7] + " >";
@@ -2650,7 +2936,7 @@ struct App {
         }
         if (Menu* m = active_menu()) m->draw(ren, w, h);
         else if (badge_t0 && SDL_GetTicks() - badge_t0 < 1500) {
-            const float bk = std::clamp(float(h) / 360.0f, 1.5f, 4.0f);
+            const float bk = std::clamp(std::min(float(h) / 360.0f, h > w ? float(w) / 360.0f : 1e9f), 1.5f, 4.0f);
             const render::ArtPack* p = chosen_art();
             std::string line = !p ? tr::V_8BIT : p == &art_hd ? tr::V_40_YEAR_2X : tr::V_40_YEAR;
             line += set.widescreen ? std::string(" ★ ") + std::string(tr::WIDESCREEN) : std::string(" ★ 4:3");
@@ -2670,6 +2956,7 @@ struct App {
             ren.draw_rect(w, h, (w - tw) / 2 - 8, h - 24 * k, tw + 16, 12 * k, 0x000000b0);
             ren.draw_text(w, h, {(w - tw) / 2, h - 22 * k, k, 0xffffffff, toast});
         }
+        draw_touch(w, h, k);
         ren.finish();
         pk_num = pic_number, pk_t = v.t, pk_w = w, pk_h = h, pk_kept = pk != 1 && pic && pk_live;
         draw_end(pic_number, v.t, true);
@@ -2691,7 +2978,12 @@ struct App {
         if (gl && !hidden) {
             const uint64_t s0 = SDL_GetPerformanceCounter();
             SDL_GL_SwapWindow(win);
+#ifdef __EMSCRIPTEN__
+            static const bool web_finish = getenv("AK_WEB_FINISH") && atoi(getenv("AK_WEB_FINISH")) != 0;
+            if (set.vsync && web_finish) dev->finish();
+#else
             if (set.vsync) dev->finish();
+#endif
             wait_ms += (SDL_GetPerformanceCounter() - s0) * 1000.0 / double(SDL_GetPerformanceFrequency());
         }
         if (rec.on && rec_jolt > 0) wait_ms = rec.frame % rec_jolt == rec_jolt - 2 ? 0.0 : 800.0 / rec.hz;
@@ -2716,6 +3008,13 @@ struct App {
 };
 
 }
+
+#ifdef __EMSCRIPTEN__
+extern "C" EMSCRIPTEN_KEEPALIVE void ak_web_rom(const char* path) {
+    std::lock_guard<std::mutex> lk(App::pending_mu);
+    App::pending_rom = path;
+}
+#endif
 
 static bool steam_deck() {
     static const bool on = [] {
@@ -2757,6 +3056,9 @@ int main(int argc, char** argv) {
     const bool front_ask = !front_old && !in_bundle;
     if (front_ask) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "0");
 #endif
+#ifdef __EMSCRIPTEN__
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
+#endif
     const bool init_old = getenv("AK_AUDIO_INIT_OLD") && atoi(getenv("AK_AUDIO_INIT_OLD")) != 0;
     if (!SDL_Init(init_old ? SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
@@ -2774,6 +3076,10 @@ int main(int argc, char** argv) {
 #endif
     auto app = std::make_unique<App>();
     App& a = *app;
+#ifdef __ANDROID__
+    a.touch.on = true;
+#endif
+    if (const char* t = getenv("AK_TOUCH"); t && atoi(t) == 1) a.touch.on = true;
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--interp") a.game.use_rec = false;
 
@@ -2814,6 +3120,9 @@ int main(int argc, char** argv) {
         a.data_dir = pref ? pref : base;
         SDL_free(pref);
     }
+#ifdef __EMSCRIPTEN__
+    a.data_dir = "/data/", a.portable = false;
+#endif
     {
         static FILE* logf = fopen((a.data_dir + "alexkidd.log").c_str(), "w");
         static SDL_LogOutputFunction def = SDL_GetDefaultLogOutputFunction();
@@ -2842,6 +3151,9 @@ int main(int argc, char** argv) {
     a.settings_path = a.data_dir + "settings.ini";
     a.set.load(a.settings_path);
     if (!App::fps_old() && !a.set.vsync) a.set.vsync = 1, a.set.fps = 0;
+#ifdef __ANDROID__
+    if (!a.set.fullscreen_chosen) a.set.fullscreen = 1;
+#endif
     if (!a.set.fullscreen_chosen && steam_deck()) {
         a.set.fullscreen = 1;
         SDL_Log("SteamOS or the Steam Deck: fullscreen by default (AK_DECK=0: not)");
@@ -2914,7 +3226,11 @@ int main(int argc, char** argv) {
             }
         }
     }
+#ifdef __EMSCRIPTEN__
+    const bool want_gl = true;
+#else
     const bool want_gl = (want && !strcmp(want, "opengl")) || gpu_crashed_before;
+#endif
     const SDL_WindowFlags dpi = getenv("AK_LOW_DPI") && atoi(getenv("AK_LOW_DPI")) != 0 ? 0 : SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!want_gl && gfx::have_sdlgpu()) {
         a.win = SDL_CreateWindow(kTitle, win_w0, win_h0, SDL_WINDOW_RESIZABLE | dpi);
@@ -2934,12 +3250,23 @@ int main(int argc, char** argv) {
         }
     }
     if (!a.dev) {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#endif
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-        a.win = SDL_CreateWindow(kTitle, win_w0, win_h0, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | dpi);
+#ifdef __EMSCRIPTEN__
+        constexpr SDL_WindowFlags kPage = SDL_WINDOW_FILL_DOCUMENT;
+#else
+        constexpr SDL_WindowFlags kPage = 0;
+#endif
+        a.win = SDL_CreateWindow(kTitle, win_w0, win_h0, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | dpi | kPage);
         if (!a.win || !(a.gl = SDL_GL_CreateContext(a.win))) {
             system_box(tr::GFX_FAILED, {{"why", SDL_GetError()}}, nullptr);
             return 1;
@@ -2955,6 +3282,11 @@ int main(int argc, char** argv) {
         if (!SDL_GL_SetSwapInterval(a.set.vsync ? 1 : 0) && a.set.vsync) SDL_GL_SetSwapInterval(1);
     }
     SDL_Log("graphics: %s", a.dev->driver());
+    if (a.gl) {
+        const char* r = reinterpret_cast<const char*>(gl::glGetString(GL_RENDERER));
+        const char* v = reinterpret_cast<const char*>(gl::glGetString(GL_VERSION));
+        SDL_Log("graphics: %s, %s", r ? r : "?", v ? v : "?");
+    }
     {
         const int sv = SDL_GetVersion();
         SDL_Log("SDL %d.%d.%d (%s), video %s", SDL_VERSIONNUM_MAJOR(sv), SDL_VERSIONNUM_MINOR(sv), SDL_VERSIONNUM_MICRO(sv), SDL_GetRevision(),
@@ -3054,7 +3386,7 @@ int main(int argc, char** argv) {
             if (!c || (e && c > e)) break;
             std::string name(c + 1, e ? size_t(e - c - 1) : strlen(c + 1));
             int hold = 4;
-            if (const size_t st = name.find('*'); st != std::string::npos && st > 0) hold = std::max(1, atoi(name.c_str() + st + 1)), name.resize(st);
+            if (const size_t st = name.find('*'); st != std::string::npos && st > 0) hold = std::max(0, atoi(name.c_str() + st + 1)), name.resize(st);
             const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
             if (name.compare(0, 4, "Pad=") == 0 || name.compare(0, 5, "Pad2=") == 0)
                 a.rec.acts.push_back({atol(q), name + "*" + std::to_string(hold)});
@@ -3095,6 +3427,9 @@ int main(int argc, char** argv) {
         if (a.game.load(rom, &e)) {
             menu_sfx::make(a.game.m);
             a.loaded = true;
+#ifdef __EMSCRIPTEN__
+            web_rom_loaded();
+#endif
             a.use_rom_font();
             a.set.rom = a.keep_rom(p, rom, inner);
             if (!inner.empty()) SDL_Log("ROM: %s from %s", inner.c_str(), p.c_str());
@@ -3104,6 +3439,10 @@ int main(int argc, char** argv) {
 
     a.last = SDL_GetPerformanceCounter();
     while (a.running) {
+#ifdef __EMSCRIPTEN__
+        web_next_frame();
+#endif
+        a.touch_screen_tick();
         if (!a.rec.script.empty() || !a.rec.acts.empty()) a.rec_script();
         [[maybe_unused]] FramePool pool;
         const uint64_t te = SDL_GetPerformanceCounter();
@@ -3113,7 +3452,15 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
             case SDL_EVENT_QUIT: a.running = false; break;
+            case SDL_EVENT_FINGER_DOWN:
+            case SDL_EVENT_FINGER_MOTION:
+            case SDL_EVENT_FINGER_UP:
+            case SDL_EVENT_FINGER_CANCELED:
+                a.on_finger(e.tfinger);
+                break;
             case SDL_EVENT_KEY_DOWN:
+                if (!e.key.repeat && !App::tap_old() && e.key.scancode < SDL_SCANCODE_COUNT) a.key_tap[e.key.scancode] = true, a.any_tap = true;
+                if (e.key.which != App::kTouchKeyboard) a.touch_off();
                 if (!e.key.repeat) a.last_dev = 0;
                 if (!e.key.repeat || a.active_menu()) a.on_key(e.key);
                 break;
@@ -3158,8 +3505,11 @@ int main(int argc, char** argv) {
                 a.on_trigger(e.gaxis);
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-                if (const int d = a.pad_dev(e.gbutton.which); d > 0)
+                a.touch_off();
+                if (const int d = a.pad_dev(e.gbutton.which); d > 0) {
                     a.last_dev = d, a.pad_press_ms[d - 1] = std::max<uint64_t>(1, a.now_ms());
+                    if (!App::tap_old() && e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) a.btn_tap[d - 1][e.gbutton.button] = true, a.any_tap = true;
+                }
                 if (!a.loaded && !a.dialog_open && !a.active_menu() && (App::by_label(SDL_GetGamepadFromID(e.gbutton.which), e.gbutton.button) == SDL_GAMEPAD_BUTTON_SOUTH || e.gbutton.button == SDL_GAMEPAD_BUTTON_START)) {
                     a.ask_rom();
                     break;
@@ -3210,6 +3560,23 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lk(a.pending_mu);
             chosen.swap(a.pending_rom);
         }
+#ifdef __ANDROID__
+        if (chosen.rfind("content://", 0) == 0) {
+            size_t n = 0;
+            if (void* d = SDL_LoadFile(chosen.c_str(), &n)) {
+                const bool zip = n >= 2 && static_cast<const uint8_t*>(d)[0] == 'P' && static_cast<const uint8_t*>(d)[1] == 'K';
+                SDL_CreateDirectory((a.data_dir + "roms").c_str());
+                const std::string copy = a.data_dir + "roms/picked" + (zip ? ".zip" : ".sms");
+                const bool ok = SDL_SaveFile(copy.c_str(), d, n);
+                SDL_free(d);
+                SDL_Log("ROM: the picked file copied to %s (%zu bytes)%s", copy.c_str(), n, ok ? "" : ": failed");
+                chosen = ok ? copy : std::string();
+            } else {
+                SDL_Log("ROM: the picked file couldn't be read: %s", SDL_GetError());
+                chosen.clear();
+            }
+        }
+#endif
         if (!chosen.empty()) a.open_rom(chosen);
         if (!a.loaded && !a.dialog_open && !a.active_menu()) {
             const bool* k = a.keys();
@@ -3277,7 +3644,7 @@ int main(int argc, char** argv) {
             }
         }
 #endif
-        if (!a.pack_making) a.run_frames(), a.rumble_step();
+        if (!a.pack_making && !a.shaders_wait()) a.run_frames(), a.rumble_step();
         else a.pk_live = false;
         a.pump_worker();
         const uint64_t tw0 = SDL_GetPerformanceCounter();
@@ -3447,6 +3814,10 @@ int main(int argc, char** argv) {
                             a.p_span, a.p_n, a.p_span > 0 ? a.p_n / a.p_span : 0.0, a.p_over, a.p_capped,
                             a.p_span > 0 ? 100.0 * a.p_frames / (game::kFrameRate * a.p_span) : 0.0, cpu_clock_words().c_str());
                     a.probe_five();
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+                    if (a.audio) SDL_Log("sound: %d ms queued (the cushion's target %d ms)", SDL_GetAudioStreamQueued(a.audio) / 4 * 1000 / cushion::kRate,
+                                         int(a.snd.target * 1000 / cushion::kRate));
+#endif
                     if (const double hz = macdiag::link_actual_hz(); hz > 0)
                         SDL_Log("display link: the screen measured at %.3f Hz (nominal %.3f, SDL says %.2f)", hz, macdiag::link_nominal_hz(),
                                 double(a.refresh));

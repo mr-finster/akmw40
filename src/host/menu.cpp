@@ -126,14 +126,19 @@ void draw_icon(render::Renderer& r, int w, int h, float x, float y_text, float k
             }
 }
 
+#ifdef __ANDROID__
+constexpr float kPixelsPerDot = 300;
+#else
+constexpr float kPixelsPerDot = 440;
+#endif
 template <class Layout>
-float fit_k(render::Renderer& r, int h, Layout layout) {
-    float k = std::max(2.0f, std::floor(float(h) / 440.0f));
+float fit_k(render::Renderer& r, int w, int h, Layout layout) {
+    float k = std::max(2.0f, std::floor(float(h) / kPixelsPerDot));
     for (; k > 1; k -= 1) {
-        r.measuring = true, r.measured_top = 1e9f, r.measured_bottom = -1e9f;
+        r.measuring = true, r.measured_top = 1e9f, r.measured_bottom = -1e9f, r.measured_need_w = 0;
         layout(k);
         r.measuring = false;
-        if (r.measured_bottom - r.measured_top <= float(h)) break;
+        if (r.measured_bottom - r.measured_top <= float(h) && r.measured_need_w <= float(w)) break;
     }
     r.measuring = false;
     return k;
@@ -218,10 +223,10 @@ std::vector<std::string> wrap_line(const std::string& s, float room, Width tw) {
 void Menu::draw(render::Renderer& r, int w, int h) const {
     blink_++;
     pitch_ = 14;
-    float k = fit_k(r, h, [&](float k) { draw_k(r, w, h, k); });
-    if (tight && k < std::max(2.0f, std::floor(float(h) / 440.0f))) {
+    float k = fit_k(r, w, h, [&](float k) { draw_k(r, w, h, k); });
+    if (tight && k < std::max(2.0f, std::floor(float(h) / kPixelsPerDot))) {
         pitch_ = tr::cjk() ? 13 : 12;
-        const float k12 = fit_k(r, h, [&](float k) { draw_k(r, w, h, k); });
+        const float k12 = fit_k(r, w, h, [&](float k) { draw_k(r, w, h, k); });
         if (k12 > k) k = k12;
         else pitch_ = 14;
     }
@@ -272,6 +277,7 @@ void Menu::draw_k(render::Renderer& r, int w, int h, float k) const {
         const float need = std::ceil(tw(one[0], k) - 20 * k);
         if (one.size() == 1 && need > inner && need <= std::min(inner * 1.25f, float(w) - 4 * k - 2 * pad - 8 * k)) inner = need;
     }
+    r.need_width(std::round(std::max((lab + (val > 0 ? val + 6 : 3)) * 9 * k + icon_w, tw(title, k) + 16 * k) + 2 * pad + 8 * k) + 4 * k);
     const float bw = std::min(float(w) - 4 * k, std::round(inner + 2 * pad + 8 * k));
     std::vector<std::string> body;
     const float room = bw - 2 * pad - 8 * k;
@@ -391,7 +397,7 @@ void Lobby::leave(int d) {
 
 void Lobby::draw(render::Renderer& r, int w, int h) const {
     blink_++;
-    draw_k(r, w, h, fit_k(r, h, [&](float k) { draw_k(r, w, h, k); }));
+    draw_k(r, w, h, fit_k(r, w, h, [&](float k) { draw_k(r, w, h, k); }));
 }
 
 void Lobby::draw_k(render::Renderer& r, int w, int h, float k) const {
@@ -415,6 +421,7 @@ void Lobby::draw_k(render::Renderer& r, int w, int h, float k) const {
             lines.push_back(d.join);
         }
         for (const std::string& s : lines) card_w = std::max(card_w, std::ceil((render::Renderer::text_width(s, k) - k) / k + 6) * k);
+        r.need_width(4 * std::max(64 * k, card_w) + 3 * gap + 24 * k + 4 * k);
         card_w = std::max(64 * k, std::min(card_w, std::floor((float(w) - 28 * k - 3 * gap) / 4 / k) * k));
     }
     const float bw = std::min(float(w) - 4 * k, 4 * card_w + 3 * gap + 24 * k);
@@ -564,7 +571,7 @@ void RunSetup::type(int d) { seed = (seed * 10 + uint32_t(d)) % 1000000; }
 
 void RunSetup::draw(render::Renderer& r, int w, int h) const {
     blink_++;
-    draw_k(r, w, h, fit_k(r, h, [&](float k) { draw_k(r, w, h, k); }));
+    draw_k(r, w, h, fit_k(r, w, h, [&](float k) { draw_k(r, w, h, k); }));
 }
 
 void RunSetup::draw_k(render::Renderer& r, int w, int h, float k) const {
@@ -585,6 +592,7 @@ void RunSetup::draw_k(render::Renderer& r, int w, int h, float k) const {
     };
     const float lh = 14 * k, seed_h = 34 * k, title_h = 16 * k;
     const float bw = std::min(float(w) - 4 * k, 240 * k);
+    r.need_width(244 * k);
     const std::string foot = editing ? tr::RUN_KEYS_DIGIT : sel == kSeed ? tr::RUN_KEYS_SEED : tr::RUN_KEYS;
     const std::vector<std::string> flines = foot_lines(foot, bw - 12 * k, k);
     const float act_gap = 10 * k, pair_gap = 6 * k;

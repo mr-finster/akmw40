@@ -9,3 +9,8 @@
   Cross-Origin-Resource-Policy: cross-origin
 /downloads/*
   Content-Disposition: attachment
+/play/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  Cache-Control: no-cache

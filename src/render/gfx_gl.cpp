@@ -2,9 +2,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <string>
+#include <vector>
 #include "gfx.h"
 #include "gl.h"
 #include "gpu_shaders.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5.h>
+#endif
 
 namespace gfx {
 namespace {
@@ -34,7 +39,25 @@ struct GLPipe : Pipeline {
     };
     std::vector<A> attrs;
     GLTex* tex[16] = {};
+    bool pending = false, failed = false;
+    GLuint vs = 0, fs = 0;
+    const gen::Program* pr = nullptr;
+    std::string name;
 };
+
+bool parallel_compile() {
+#ifdef __EMSCRIPTEN__
+    static const int on = [] {
+        if (const char* e = getenv("AK_GL_PARALLEL"); e && atoi(e) == 0) return 0;
+        const int ok = emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "KHR_parallel_shader_compile") ? 1 : 0;
+        fprintf(stderr, "graphics: shaders compiled %s\n", ok ? "in the background (KHR_parallel_shader_compile)" : "waited for (no KHR_parallel_shader_compile)");
+        return ok;
+    }();
+    return on != 0;
+#else
+    return false;
+#endif
+}
 
 const gen::Program* find_program(const char* name) {
     for (int i = 0; i < gen::kProgramCount; i++)
@@ -44,7 +67,11 @@ const gen::Program* find_program(const char* name) {
 
 void formats(Format f, GLint& internal, GLenum& fmt, GLenum& type) {
     switch (f) {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    case Format::BGRA8: internal = GL_RGBA8, fmt = GL_RGBA, type = GL_UNSIGNED_BYTE; break;
+#else
     case Format::BGRA8: internal = GL_RGBA8, fmt = GL_BGRA, type = GL_UNSIGNED_INT_8_8_8_8_REV; break;
+#endif
     case Format::RGBA8: internal = GL_RGBA8, fmt = GL_RGBA, type = GL_UNSIGNED_BYTE; break;
     case Format::R8: internal = GL_R8, fmt = GL_RED, type = GL_UNSIGNED_BYTE; break;
     case Format::RG8: internal = GL_RG8, fmt = GL_RG, type = GL_UNSIGNED_BYTE; break;
@@ -53,10 +80,20 @@ void formats(Format f, GLint& internal, GLenum& fmt, GLenum& type) {
 }
 int texel_bytes(Format f) { return f == Format::R8 ? 1 : f == Format::RG8 ? 2 : 4; }
 
-GLuint compile(GLenum type, const char* src, const char* what, std::string* err) {
+GLuint compile(GLenum type, const char* src, const char* what, std::string* err, bool wait = true) {
     GLuint s = glCreateShader(type);
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    std::string es = src;
+    if (es.rfind("#version 330", 0) == 0) {
+        const size_t eol = es.find('\n');
+        es = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+             "precision highp sampler2DShadow;\n" + es.substr(eol == std::string::npos ? es.size() : eol + 1);
+    }
+    src = es.c_str();
+#endif
     glShaderSource(s, 1, &src, nullptr);
     glCompileShader(s);
+    if (!wait) return s;
     GLint ok = 0;
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
     if (!ok) {
@@ -109,6 +146,20 @@ public:
         GLenum fmt = GL_RGBA, type = GL_UNSIGNED_BYTE;
         formats(t->format, internal, fmt, type);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLTex*>(t)->id);
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+        std::vector<uint32_t> swapped;
+        if (t->format == Format::BGRA8 && data) {
+            swapped.resize(size_t(w) * h);
+            for (int r = 0; r < h; r++) {
+                const uint32_t* src = static_cast<const uint32_t*>(data) + size_t(r) * row_pixels;
+                for (int c = 0; c < w; c++) {
+                    const uint32_t p = src[c];
+                    swapped[size_t(r) * w + c] = (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16);
+                }
+            }
+            data = swapped.data(), row_pixels = w;
+        }
+#endif
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, row_pixels);
         glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, fmt, type, data);
@@ -135,31 +186,80 @@ public:
             if (err) *err = std::string("no program ") + d.program;
             return nullptr;
         }
-        GLuint v = compile(GL_VERTEX_SHADER, pr->vs->glsl, d.program, err);
+        const bool bg = parallel_compile();
+        GLuint v = compile(GL_VERTEX_SHADER, pr->vs->glsl, d.program, err, !bg);
         if (!v) return nullptr;
-        GLuint f = compile(GL_FRAGMENT_SHADER, pr->fs->glsl, d.program, err);
+        GLuint f = compile(GL_FRAGMENT_SHADER, pr->fs->glsl, d.program, err, !bg);
         if (!f) {
             glDeleteShader(v);
             return nullptr;
         }
         auto* p = new GLPipe;
         p->d = d;
+        p->pr = pr;
+        p->name = d.program;
+        p->d.program = p->name.c_str();
         p->prog = glCreateProgram();
         glAttachShader(p->prog, v);
         glAttachShader(p->prog, f);
         glLinkProgram(p->prog);
-        glDeleteShader(v);
-        glDeleteShader(f);
+        for (int i = 0; i < pr->vs->n_inputs; i++) {
+            const gen::Input& in = pr->vs->inputs[i];
+            const VertexAttr* a = nullptr;
+            for (const VertexAttr& x : d.attrs)
+                if (!strcmp(x.name, in.name)) a = &x;
+            if (!a) {
+                if (err) *err = std::string(d.program) + ": no vertex attribute for " + in.name;
+                glDeleteShader(v), glDeleteShader(f);
+                destroy(p);
+                return nullptr;
+            }
+            p->attrs.push_back({in.location, int(a->type), a->offset, a->slot});
+        }
+        p->vs = v, p->fs = f;
+        if (bg) {
+            p->pending = true;
+            return p;
+        }
+        if (!linked(p, err)) {
+            destroy(p);
+            return nullptr;
+        }
+        return p;
+    }
+    bool ready(Pipeline* pp, std::string* err) override {
+        auto* p = static_cast<GLPipe*>(pp);
+        if (!p) return false;
+        if (p->pending) {
+            GLint done = 0;
+            glGetProgramiv(p->prog, GL_COMPLETION_STATUS_KHR, &done);
+            if (!done) return false;
+            if (!linked(p, err)) p->failed = true;
+        }
+        return !p->failed;
+    }
+    bool linked(GLPipe* p, std::string* err) {
+        p->pending = false;
+        const PipelineDesc& d = p->d;
+        const gen::Program* pr = p->pr;
         GLint ok = 0;
         glGetProgramiv(p->prog, GL_LINK_STATUS, &ok);
         if (!ok) {
             char log[4096] = {};
             glGetProgramInfoLog(p->prog, sizeof log, nullptr, log);
-            if (err) *err = std::string(d.program) + ": link: " + log;
-            glDeleteProgram(p->prog);
-            delete p;
-            return nullptr;
+            for (GLuint sh : {p->vs, p->fs}) {
+                GLint sok = 1;
+                if (sh) glGetShaderiv(sh, GL_COMPILE_STATUS, &sok);
+                if (!sok && !log[0]) glGetShaderInfoLog(sh, sizeof log, nullptr, log);
+            }
+            const GLubyte* rn = glGetString(GL_RENDERER);
+            if (err) *err = std::string(d.program) + ": link: " + (log[0] ? log : "(no reason given)") + " [" +
+                            (rn ? reinterpret_cast<const char*>(rn) : "?") + "]";
+            return false;
         }
+        if (p->vs) glDeleteShader(p->vs);
+        if (p->fs) glDeleteShader(p->fs);
+        p->vs = p->fs = 0;
         glUseProgram(p->prog);
         const gen::Stage* st[2] = {pr->vs, pr->fs};
         for (int s = 0; s < 2; s++) {
@@ -168,7 +268,15 @@ public:
             if (!st[s]->ubo_size) continue;
             b.data.assign(st[s]->ubo_size, 0);
             const GLuint idx = glGetUniformBlockIndex(p->prog, st[s]->ubo_name);
-            if (idx != GL_INVALID_INDEX) glUniformBlockBinding(p->prog, idx, GLuint(s));
+            if (idx != GL_INVALID_INDEX) {
+                glUniformBlockBinding(p->prog, idx, GLuint(s));
+                GLint size = 0;
+                glGetActiveUniformBlockiv(p->prog, idx, GL_UNIFORM_BLOCK_DATA_SIZE, &size);
+                if (size > GLint(b.data.size())) {
+                    fprintf(stderr, "gfx: %s's %s block %zu bytes, this GL's %d: made that big\n", d.program, st[s]->ubo_name, b.data.size(), int(size));
+                    b.data.resize(size_t(size), 0);
+                }
+            }
             glGenBuffers(1, &b.ubo);
             glBindBuffer(GL_UNIFORM_BUFFER, b.ubo);
             glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(b.data.size()), b.data.data(), GL_DYNAMIC_DRAW);
@@ -177,19 +285,8 @@ public:
             const GLint loc = glGetUniformLocation(p->prog, pr->fs->samplers[i].name);
             if (loc >= 0) glUniform1i(loc, pr->fs->samplers[i].binding);
         }
-        for (int i = 0; i < pr->vs->n_inputs; i++) {
-            const gen::Input& in = pr->vs->inputs[i];
-            const VertexAttr* a = nullptr;
-            for (const VertexAttr& x : d.attrs)
-                if (!strcmp(x.name, in.name)) a = &x;
-            if (!a) {
-                if (err) *err = std::string(d.program) + ": no vertex attribute for " + in.name;
-                destroy(p);
-                return nullptr;
-            }
-            p->attrs.push_back({in.location, int(a->type), a->offset, a->slot});
-        }
-        return p;
+        glUseProgram(cur_ ? cur_->prog : 0);
+        return true;
     }
     void destroy(Texture* t) override {
         if (!t) return;
@@ -216,6 +313,8 @@ public:
         if (cur_ == g) cur_ = nullptr;
         for (Block& b : g->blk)
             if (b.ubo) glDeleteBuffers(1, &b.ubo);
+        if (g->vs) glDeleteShader(g->vs);
+        if (g->fs) glDeleteShader(g->fs);
         glDeleteProgram(g->prog);
         delete g;
     }
@@ -249,6 +348,10 @@ public:
     void viewport(int x, int y, int w, int h) override { glViewport(x, y, w, h); }
     void bind(Pipeline* p) override {
         cur_ = static_cast<GLPipe*>(p);
+        if (cur_->pending) {
+            std::string e;
+            if (!linked(cur_, &e)) cur_->failed = true, fprintf(stderr, "gfx: %s\n", e.c_str());
+        }
         glUseProgram(cur_->prog);
         if (cur_->d.blend) {
             glEnable(GL_BLEND);

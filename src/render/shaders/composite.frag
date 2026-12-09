@@ -38,7 +38,6 @@ uniform float uDy;
 uniform vec3 uFill;
 uniform int uFx;
 uniform float uStrength;
-uniform float uShadowOld;
 uniform vec4 uSprCells[9];
 uniform float uEye;
 uniform vec2 uPx;
@@ -81,7 +80,7 @@ vec4 hiWith(vec2 p, vec4 c) {
     return hiAt(p);
 }
 bool cutHi(vec4 h) { return uHiScale > 1.5 && h.a < 0.5; }
-vec4 spriteAt(vec2 p) { return texture(uSprites, (p - uView.xy) / uView.zw); }
+vec4 spriteAt(vec2 p) { return textureLod(uSprites, (p - uView.xy) / uView.zw, 0.0); }
 float alphaBits(vec4 c) { return floor(c.a * 255.0 + 0.5); }
 float depthOf(float a) {
     if (!has(a, CONTENT)) return 1.0;
@@ -164,7 +163,7 @@ float layerRow(float y, vec4 L, vec4 M) {
     return y < 0.0 || y >= L.z ? -1.0 : y;
 }
 float gPxH = 0.0;
-vec3 gBdL, gBdR;
+vec3 gBdL, gBdR, gBdMix;
 float gBdW = 0.0;
 bool gBdBlend = false;
 bool gOnSky = false;
@@ -268,7 +267,8 @@ vec3 backdropAt(vec2 p, vec3 under, bool alt, bool wet) {
     }
     gBdBlend = w > 0.0 && col != colR;
     gBdL = col, gBdR = colR, gBdW = w;
-    return gBdBlend ? mix(col, colR, w) : col;
+    gBdMix = gBdBlend ? mix(col, colR, w) : col;
+    return gBdMix;
 }
 
 vec3 timeOfDay(vec3 c) {
@@ -280,22 +280,19 @@ vec3 timeOfDay(vec3 c) {
 vec3 megaDrive(vec3 col, vec2 p, bool backdrop, bool sprite) {
     if (!backdrop) gBdBlend = false;
     if (uMegaDrive < 0.5) return col;
-    if (backdrop) {
-        if (gBdBlend && col == mix(gBdL, gBdR, gBdW)) return mix(timeOfDay(mdLevel(gBdL)), timeOfDay(mdLevel(gBdR)), gBdW);
-        gBdBlend = false;
-        return timeOfDay(mdLevel(col));
-    }
-    bool tinted = min(col.r, min(col.g, col.b)) < 0.92;
-    vec3 a = tinted ? mix(col, uTint.rgb, uTint.a) : col;
-    a = mdLevel(a);
-    if (uTintMix > 0.0) {
-        vec3 b = tinted ? mix(col, uTintB.rgb, uTintB.a) : col;
-        b = mdLevel(b);
+    bool blend = backdrop && gBdBlend && col == gBdMix;
+    if (backdrop && !blend) gBdBlend = false;
+    bool tinted = !backdrop && min(col.r, min(col.g, col.b)) < 0.92;
+    vec3 a = mdLevel(blend ? gBdL : tinted ? mix(col, uTint.rgb, uTint.a) : col);
+    if (!backdrop && uTintMix > 0.0) {
+        vec3 b = mdLevel(tinted ? mix(col, uTintB.rgb, uTintB.a) : col);
         ivec2 q = ivec2(mod(floor(p), 4.0));
         int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
         if ((float(bm[q.y * 4 + q.x]) + 0.5) / 16.0 < uTintMix) a = b;
     }
-    return sprite ? a : timeOfDay(a);
+    vec3 r = sprite && !backdrop ? a : timeOfDay(a);
+    if (blend) r = mix(r, timeOfDay(mdLevel(gBdR)), gBdW);
+    return r;
 }
 
 vec3 lightUp(vec3 c, vec2 p, bool far) {
@@ -454,28 +451,13 @@ vec3 shade(vec2 p, float eye) {
     if (!behind && !spriteShown && !item && uMegaDrive > 0.5 && min(col.r, min(col.g, col.b)) < 0.92) col *= uField;
     if (item && max(col.r, max(col.g, col.b)) < 0.02) return col;
     if (spriteShown && max(col.r, max(col.g, col.b)) < 0.02) return col;
-    if (uFx == 0) {
-        vec3 md = megaDrive(col, p, behind, spriteShown || item);
-        return spriteShown || item ? md : vignette(lightUp(md, p, behind), p);
-    }
-
-    if (!spriteShown && (!has(a, CONTENT) || has(a, FAR) || has(a, FILL)) && !poolWater) {
+    if (uFx != 0 && !spriteShown && (!has(a, CONTENT) || has(a, FAR) || has(a, FILL)) && !poolWater) {
         vec2 L = vec2(3.0, 3.0) * uStrength;
-        float caster;
-        if (uShadowOld > 0.5) {
-            caster = max(notFar(p - L), step(0.5, spriteAt(sp - L).a));
-            for (int k = 1; k <= 2; k++) {
-                float above = step(0.5, spriteAt(sp - vec2(0.0, float(k))).a);
-                float below = max(notFar(p + vec2(0.0, 1.0)), notFar(p + vec2(0.0, 2.0)));
-                caster = max(caster, above * below);
-            }
-        } else {
-            caster = casts(p - L);
-            if (caster < 0.5 && sprNear(sp)) {
-                caster = step(0.5, spriteAt(sp - L).a);
-                if (caster < 0.5 && max(spriteAt(sp - vec2(0.0, 1.0)).a, spriteAt(sp - vec2(0.0, 2.0)).a) >= 0.5)
-                    caster = max(casts(p + vec2(0.0, 1.0)), casts(p + vec2(0.0, 2.0)));
-            }
+        float caster = casts(p - L);
+        if (caster < 0.5 && sprNear(sp)) {
+            caster = step(0.5, spriteAt(sp - L).a);
+            if (caster < 0.5 && max(spriteAt(sp - vec2(0.0, 1.0)).a, spriteAt(sp - vec2(0.0, 2.0)).a) >= 0.5)
+                caster = max(casts(p + vec2(0.0, 1.0)), casts(p + vec2(0.0, 2.0)));
         }
         col *= 1.0 - 0.36 * caster;
     }
@@ -498,14 +480,10 @@ void main() {
     vec2 p = uView.xy + vUV * uView.zw;
     float pxh = abs(dFdy(p.y));
     gPxH = pxh;
-    if (uFx == 2) {
-        vec3 l = shade(p, -1.0), r = shade(p, 1.0);
-        oColor = vec4(dot(l, vec3(0.299, 0.587, 0.114)), r.g, r.b, 1.0);
-        return;
-    }
+    bool ana = uFx == 2;
     float hw = 0.5 * uPhase.y;
     float x0 = 0.0, x1 = 0.0, wx = 0.0, y0 = 0.0, y1 = 0.0, wy = 0.0;
-    if (uPhase.z > 0.5 && hw > 0.0) {
+    if (!ana && uPhase.z > 0.5 && hw > 0.0) {
         float h = uHiScale;
         vec2 cc = canvasPos(p);
         if (lineDx(p) != 0.0) {
@@ -530,15 +508,19 @@ void main() {
         if (wx > 0.0 && sameCanvas(p, vec2(x0, 0.0), vec2(x1, 0.0))) wx = 0.0;
         if (wy > 0.0 && sameCanvas(p, vec2(0.0, y0), vec2(0.0, y1))) wy = 0.0;
     }
-    int nx = wx > 0.0 ? 2 : 1, n = nx * (wy > 0.0 ? 2 : 1);
-    vec3 c = vec3(0.0);
+    int nx = wx > 0.0 ? 2 : 1, n = ana ? 2 : nx * (wy > 0.0 ? 2 : 1);
+    vec3 c = vec3(0.0), le = vec3(0.0);
     for (int k = 0; k < n; k++) {
         int i = k - nx * (k / nx), j = k / nx;
         float w = (nx == 2 ? (i == 0 ? 1.0 - wx : wx) : 1.0) * (n > nx ? (j == 0 ? 1.0 - wy : wy) : 1.0);
         gCanvasShift = vec2(i == 0 ? x0 : x1, j == 0 ? y0 : y1);
-        vec3 ci = shade(p, uEye);
-        if (uMegaDrive > 0.5 && !gBdBlend) ci = mdLevel(ci);
-        c += w * ci;
+        vec3 ci = shade(p, ana ? (k == 0 ? -1.0 : 1.0) : uEye);
+        if (ana) {
+            if (k == 0) le = ci; else c = ci;
+        } else {
+            if (uMegaDrive > 0.5 && !gBdBlend) ci = mdLevel(ci);
+            c += w * ci;
+        }
     }
-    oColor = vec4(c, 1.0);
+    oColor = ana ? vec4(dot(le, vec3(0.299, 0.587, 0.114)), c.g, c.b, 1.0) : vec4(c, 1.0);
 }

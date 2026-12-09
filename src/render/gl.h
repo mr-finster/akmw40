@@ -27,6 +27,7 @@ enum : GLenum {
     GL_TEXTURE_WRAP_T = 0x2803, GL_NEAREST = 0x2600, GL_LINEAR = 0x2601, GL_CLAMP_TO_EDGE = 0x812F,
     GL_FRAMEBUFFER = 0x8D40, GL_COLOR_ATTACHMENT0 = 0x8CE0, GL_FRAMEBUFFER_COMPLETE = 0x8CD5,
     GL_VERTEX_SHADER = 0x8B31, GL_FRAGMENT_SHADER = 0x8B30, GL_COMPILE_STATUS = 0x8B81, GL_LINK_STATUS = 0x8B82,
+    GL_COMPLETION_STATUS_KHR = 0x91B1,
     GL_INFO_LOG_LENGTH = 0x8B84, GL_ARRAY_BUFFER = 0x8892, GL_STATIC_DRAW = 0x88E4, GL_DYNAMIC_DRAW = 0x88E8,
     GL_STREAM_DRAW = 0x88E0, GL_TRIANGLES = 0x0004, GL_TRIANGLE_STRIP = 0x0005, GL_COLOR_BUFFER_BIT = 0x4000,
     GL_BLEND = 0x0BE2, GL_SRC_ALPHA = 0x0302, GL_ONE_MINUS_SRC_ALPHA = 0x0303, GL_SCISSOR_TEST = 0x0C11,
@@ -37,7 +38,7 @@ enum : GLenum {
     GL_LEQUAL = 0x0203, GL_DEPTH_BUFFER_BIT = 0x0100, GL_NONE = 0,
     GL_UNPACK_SKIP_PIXELS = 0x0CF4, GL_UNPACK_SKIP_ROWS = 0x0CF3, GL_TEXTURE_COMPARE_MODE = 0x884C,
     GL_TEXTURE_COMPARE_FUNC = 0x884D, GL_COMPARE_REF_TO_TEXTURE = 0x884E,
-    GL_UNIFORM_BUFFER = 0x8A11, GL_READ_FRAMEBUFFER = 0x8CA8, GL_DRAW_FRAMEBUFFER = 0x8CA9,
+    GL_UNIFORM_BUFFER = 0x8A11, GL_UNIFORM_BLOCK_DATA_SIZE = 0x8A40, GL_READ_FRAMEBUFFER = 0x8CA8, GL_DRAW_FRAMEBUFFER = 0x8CA9,
     GL_DEPTH_COMPONENT32F = 0x8CAC, GL_ONE = 1,
 };
 constexpr GLuint GL_INVALID_INDEX = 0xFFFFFFFFu;
@@ -112,6 +113,7 @@ constexpr GLuint GL_INVALID_INDEX = 0xFFFFFFFFu;
     X(void, glReadBuffer, (GLenum))                                                                           \
     X(GLenum, glGetError, ())                                                                                 \
     X(GLuint, glGetUniformBlockIndex, (GLuint, const GLchar*))                                                \
+    X(void, glGetActiveUniformBlockiv, (GLuint, GLuint, GLenum, GLint*))                                       \
     X(void, glUniformBlockBinding, (GLuint, GLuint, GLuint))                                                  \
     X(void, glBindBufferBase, (GLenum, GLuint, GLuint))                                                       \
     X(void, glBufferSubData, (GLenum, GLintptr, GLsizeiptr, const void*))                                     \

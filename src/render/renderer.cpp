@@ -82,24 +82,14 @@ bool Renderer::init(gfx::Device* dev, std::string* err) {
     dev_ = dev;
     using gfx::Attr;
     gfx::PipelineDesc d;
-    d.program = "composite";
     d.stride[0] = 8;
     d.attrs = {{"aPos", Attr::F2, 0}};
     d.strip = true;
-    if (!(composite_ = dev->pipeline(d, err))) return false;
-    if (getenv("AK_COMPOSITE_PERF_OLD") && atoi(getenv("AK_COMPOSITE_PERF_OLD")) != 0) {
-        d.program = "composite_old";
-        if (!(composite_old_ = dev->pipeline(d, err))) return false;
-    }
     d.program = "copy";
     if (!(copy_ = dev->pipeline(d, err))) return false;
-    d.program = "skydist";
-    if (!(skydist_ = dev->pipeline(d, err))) return false;
-    d = {};
-    d.program = "sprite";
-    d.stride[0] = 28;
-    d.attrs = {{"aPos", Attr::F2, 0}, {"aUV", Attr::F2, 8}, {"aAlpha", Attr::F1, 16}, {"aBase", Attr::F2, 20}};
-    if (!(sprites_ = dev->pipeline(d, err))) return false;
+#ifndef __EMSCRIPTEN__
+    if (!make_art(err)) return false;
+#endif
     d = {};
     d.program = "text";
     d.stride[0] = 32;
@@ -313,6 +303,61 @@ static bool sea_bands(const ArtPack::Layer& l) {
     return checker;
 }
 
+bool Renderer::make_art(std::string* err) {
+    using gfx::Attr;
+    gfx::PipelineDesc d;
+    d.stride[0] = 8;
+    d.attrs = {{"aPos", Attr::F2, 0}};
+    d.strip = true;
+    d.program = "composite";
+    if (!(composite_ = dev_->pipeline(d, err))) return false;
+    if (getenv("AK_COMPOSITE_PERF_OLD") && atoi(getenv("AK_COMPOSITE_PERF_OLD")) != 0) {
+        d.program = "composite_old";
+        if (!(composite_old_ = dev_->pipeline(d, err))) return false;
+    }
+    d.program = "skydist";
+    if (!(skydist_ = dev_->pipeline(d, err))) return false;
+    d = {};
+    d.program = "sprite";
+    d.stride[0] = 28;
+    d.attrs = {{"aPos", Attr::F2, 0}, {"aUV", Attr::F2, 8}, {"aAlpha", Attr::F1, 16}, {"aBase", Attr::F2, 20}};
+    if (!(sprites_ = dev_->pipeline(d, err))) return false;
+    return true;
+}
+
+bool Renderer::art_ready() {
+    if (art_ready_ || art_failed_ || !dev_) return art_ready_;
+    if (!composite_) {
+        std::string e;
+        if (!make_art(&e)) fprintf(stderr, "graphics: the 16-bit shaders failed, the 1986 picture shown: %s\n", e.c_str()), art_failed_ = true;
+        else fprintf(stderr, "graphics: the 16-bit shaders asked for\n");
+        return false;
+    }
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (art_wait_from_ < 0) art_wait_from_ = now;
+    for (gfx::Pipeline* p : {composite_, sprites_, skydist_}) {
+        std::string e;
+        if (dev_->ready(p, &e)) continue;
+        if (!e.empty()) fprintf(stderr, "graphics: the 16-bit shaders failed, the 1986 picture shown: %s\n", e.c_str()), art_failed_ = true;
+        return false;
+    }
+    art_ready_ = true;
+    if (now - art_wait_from_ > 0.05) fprintf(stderr, "graphics: the 16-bit shaders ready, %.1f s after the first picture\n", now - art_wait_from_);
+    return true;
+}
+
+float Renderer::art_progress(float* secs) {
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (art_wait_from_ < 0) art_wait_from_ = now;
+    const float t = float(now - art_wait_from_);
+    if (secs) *secs = t;
+    if (art_ready_ || art_failed_) return 1.0f;
+    const std::pair<gfx::Pipeline*, float> parts[] = {{composite_, 0.78f}, {sprites_, 0.17f}, {skydist_, 0.05f}};
+    float done = 0, left = 0;
+    for (const auto& [p, w] : parts) (dev_ && dev_->ready(p) ? done : left) += w;
+    return done + left * 0.95f * (1.0f - std::exp(-t / 8.0f));
+}
+
 void Renderer::set_frame(const Frame& f, const uint32_t* original) {
     frame_.sprites = f.sprites;
     memcpy(frame_.line_dx, f.line_dx, sizeof f.line_dx);
@@ -470,7 +515,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
     const int win_w = target->w, win_h = target->h;
     if (!have_frame_ || win_w <= 0 || win_h <= 0) return;
 
-    const bool enh = v.enhanced;
+    const bool enh = v.enhanced && art_ready();
     float view_w = enh ? std::clamp(std::round(192.0f * v.aspect), 256.0f, float(sms::kWidth + 2 * kMargin)) : 256;
     const float view_x = -(view_w - 256) / 2;
     const bool sbs = enh && v.fx == Fx3d::SideBySide;
@@ -805,8 +850,6 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
             const uint32_t b = frame_.backdrop;
             dev_->set3f("uFill", ((b >> 16) & 255) / 255.0f, ((b >> 8) & 255) / 255.0f, (b & 255) / 255.0f);
             dev_->set1i("uFx", int(v.fx));
-            static const bool shadow_old = getenv("AK_SHADOW_PERF_OLD") && atoi(getenv("AK_SHADOW_PERF_OLD")) != 0;
-            dev_->set1f("uShadowOld", shadow_old ? 1.0f : 0.0f);
             dev_->uniform("uSprCells", spr_cells, sizeof spr_cells);
             dev_->set1f("uStrength", v.strength);
             dev_->vertices(quad_vb_);

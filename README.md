@@ -6,13 +6,14 @@
 <h1 align="center">Alex Kidd in Miracle World: 40 Year Edition</h1>
 
 <p align="center">
-  <b>The 1986 Sega Master System classic, recompiled to run natively on your computer and remastered for his 40th
-  birthday.</b><br>
+  <b>The 1986 Sega Master System classic, recompiled to run natively on your computer, your phone and in your browser,
+  and remastered for his 40th birthday.</b><br>
   Redrawn 16-bit art · widescreen to 32:9 · FM music · rewind and fast forward · Miracle Run · a four-player Arena · 13 languages
 </p>
 
 <p align="center">
   <a href="https://github.com/mr-finster/akmw40/releases/latest"><b>Download</b></a> ·
+  <a href="https://akmw40.pages.dev/play/"><b>Play in your browser</b></a> ·
   <a href="https://akmw40.pages.dev"><b>akmw40.pages.dev</b></a> ·
   <a href="https://youtu.be/niXKqPb9cEs"><b>Trailer</b></a>
 </p>
@@ -98,7 +99,7 @@ I've redrawn every tile and sprite 16-bit style in the Mega Drive's colors, with
 skies. **Flip between the 1986 look and the remaster whenever you like** with a shoulder button (or the tilde key, F6
 or F9). Each side keeps its own settings, so if you like the 1986 art in widescreen with shadows, it's one flip away.
 
-The art gets made from **your own ROM** the first time you start the game (about half a minute), so none of it ships
+The art gets made from **your own ROM** the first time you start the game (a few seconds), so none of it ships
 with the download. In the default picture every pixel on screen is one of the Mega Drive's 512 colors.
 
 </td>
@@ -495,17 +496,24 @@ German, Italian, Polish and Turkish. Auto picks your system's.
 Grab the latest from **[Releases](https://github.com/mr-finster/akmw40/releases/latest)** or
 **[akmw40.pages.dev](https://akmw40.pages.dev)**.
 
+**In your browser:** open **[akmw40.pages.dev/play](https://akmw40.pages.dev/play/)** in Chrome, Edge, Firefox or
+Safari and pick your ROM. It stays in your browser and is never uploaded. The first visit makes the 40 Year art (about
+20 seconds), and each visit prepares the graphics for a few seconds before the title. Touch controls on phones.
+It's great for a quick go anywhere; for the smoothest play, especially on an older or low-power machine, grab the
+download for your system.
+
 | | Download | Runs on |
 | --- | --- | --- |
 | Mac | `AlexKidd-mac.zip` | macOS 10.13 or later, Apple silicon and Intel |
 | Windows | `AlexKidd-windows.zip` | Windows 10 (1903) or 11, 64-bit |
 | Linux | `AlexKidd-linux-x86_64.tar.gz` | x86-64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3, Arch) |
+| Android | `AlexKidd-android.apk` | Android 8.0 or later, phones and tablets, touch or a controller |
 | Linux on ARM | `AlexKidd-linux-arm64.tar.gz` | ARM64 (a Raspberry Pi 5, ARM laptops and boards), glibc 2.35+ (Ubuntu 22.04, Debian 12, Raspberry Pi OS bookworm) |
 
 1. Unpack it anywhere you can write to.
 2. Start it. It asks for your ROM once. You can also drop the `.sms` (or a `.zip` with it inside) in the `roms` folder next to it, or drag it onto
    the window.
-3. The first start makes the 40 Year art from your ROM (about half a minute). Then you're all set.
+3. The first start makes the 40 Year art from your ROM (a few seconds). Then you're all set.
 
 **Everything stays in the game's folder.** Your settings, the quicksave, the 40 Year art and a copy of the ROM you
 picked (in `roms`). Every download comes with a `portable.txt` that makes that happen. Delete it if you'd rather keep
@@ -551,6 +559,25 @@ it in Game Mode with the default Gamepad layout.
 
 The same thing for 64-bit ARM Linux (aarch64), like a Raspberry Pi 5 or ARM laptops and boards, with Vulkan or OpenGL
 3.3 drivers. `tar xzf AlexKidd-linux-arm64.tar.gz`, put your ROM in `AlexKidd/roms` and run `AlexKidd.sh`.
+</details>
+
+<details>
+<summary><b>Android</b></summary>
+
+`AlexKidd-android.apk`, for Android 8.0 or later, on Vulkan (or OpenGL ES 3). Open the APK on your phone or tablet,
+allow installs from your browser when Android asks, and install it. Open **Alex Kidd 40** and pick your ROM with
+Android's file picker; it's copied into the app's own folder, with your settings and the 40 Year art, and nothing is
+sent anywhere. The on-screen D-pad and buttons change with what's on screen (OK and Back in the menus), and go away
+when you use a controller. It works held either way up.
+</details>
+
+<details>
+<summary><b>In your browser</b></summary>
+
+[akmw40.pages.dev/play](https://akmw40.pages.dev/play/) runs the same game, compiled to WebAssembly, in Chrome, Edge,
+Firefox and Safari, on computers and phones. Your ROM, settings and saves stay in the browser's own storage for the
+site. On Windows, Chrome and Edge show a short "Preparing the graphics" bar each visit while Windows builds the
+graphics.
 </details>
 
 ## Controls
@@ -732,9 +759,7 @@ build/bin/alexkidd
 
 ## Known issues and limits
 
-- The SDL_GPU renderer has been tested on Vulkan (Linux, and Windows under Wine), but it hasn't had much time on real
-  Windows, Mac and Steam Deck hardware yet. If the picture looks off, `AK_GFX=opengl` switches to OpenGL. Please let
-  me know what you see.
+- If the picture looks off, `AK_GFX=opengl` switches to OpenGL. Please let me know what you see.
 - If it slows down on an older or low-power PC, press **F3** to turn shadows off first, that's the quickest win. If it
   still struggles, start it with `AK_SCENE_SCALE=2` (or `3`) to draw the picture smaller before it's scaled up. It looks
   the same with the sharp filter and takes a lot less work.

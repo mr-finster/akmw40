@@ -94,6 +94,10 @@ public:
     void draw_text(int win_w, int win_h, const Text& t);
     bool measuring = false;
     float measured_top = 0, measured_bottom = 0;
+    float measured_need_w = 0;
+    void need_width(float px) {
+        if (measuring) measured_need_w = std::max(measured_need_w, px);
+    }
     void measure(float top, float bottom) {
         measured_top = std::min(measured_top, top), measured_bottom = std::max(measured_bottom, bottom);
     }
@@ -103,6 +107,10 @@ public:
     int out_x = 0, out_y = 0, out_w = 0, out_h = 0;
     int scene_scale_used = 0, scene_w = 0, scene_h = 0;
     gfx::Device* device() { return dev_; }
+    bool art_ready();
+    bool art_failed() const { return art_failed_; }
+    bool make_art(std::string* err);
+    float art_progress(float* secs = nullptr);
     static inline bool pass_timer_allowed = false;
 
 private:
@@ -140,6 +148,8 @@ private:
     gfx::Pipeline *composite_ = nullptr, *sprites_ = nullptr, *copy_ = nullptr, *text_ = nullptr;
     gfx::Pipeline* composite_old_ = nullptr;
     gfx::Pipeline* skydist_ = nullptr;
+    bool art_ready_ = false, art_failed_ = false;
+    double art_wait_from_ = -1;
     gfx::Texture* sky_ = nullptr;
     bool sky_dirty_ = true;
     bool raw_dirty_ = true;

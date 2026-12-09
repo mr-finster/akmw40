@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>Alex Kidd in Miracle World: 40 Year Edition</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px system-ui, sans-serif; overflow: hidden;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #canvas { display: block; outline: none; touch-action: none; }
+  #status { position: fixed; left: 0; right: 0; bottom: 12px; text-align: center; pointer-events: none; opacity: .85; }
+  #rom { display: none; }
+  .ui { position: fixed; z-index: 2; }
+  #pick { left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: none;
+    background: #f2c230; color: #111; border: 0; border-radius: 8px; padding: 12px 18px; font: 600 16px system-ui, sans-serif; }
+  #fs { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); width: 40px; height: 40px;
+    border-radius: 8px; border: 1px solid #fff4; background: #0006; color: #fff; font-size: 20px; line-height: 1; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="status">Loading…</div>
+<input type="file" id="rom" accept=".sms,.zip">
+<button class="ui" id="pick">Choose your ROM (.sms or .zip)</button>
+<button class="ui" id="fs" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+<script>
+var statusEl = document.getElementById('status');
+var syncing = false, again = false;
+function akSync() {
+  if (!Module.FS) return;
+  if (syncing) { again = true; return; }
+  syncing = true;
+  Module.FS.syncfs(false, function (err) {
+    syncing = false;
+    if (err) console.log('saving to the browser failed', err);
+    if (again) { again = false; akSync(); }
+  });
+}
+var romInput = document.getElementById('rom'), pickBtn = document.getElementById('pick'), romLoaded = false;
+romInput.addEventListener('change', async function () {
+  var f = romInput.files && romInput.files[0];
+  romInput.value = '';
+  if (!f) return;
+  var name = f.name.replace(/[^A-Za-z0-9 ._()\[\]-]/g, '_');
+  var data = new Uint8Array(await f.arrayBuffer());
+  try { Module.FS.mkdirTree('/data/roms'); } catch (e) {}
+  var path = '/data/roms/' + name;
+  Module.FS.writeFile(path, data);
+  Module.ccall('ak_web_rom', null, ['string'], [path]);
+  akSync();
+});
+var pickedAt = 0;
+function pickNow() { pickedAt = Date.now(); romInput.click(); }
+pickBtn.addEventListener('click', pickNow);
+document.getElementById('canvas').addEventListener('click', function () { if (!romLoaded) pickNow(); });
+document.getElementById('fs').addEventListener('click', function () {
+  var d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+});
+
+var Module = {
+  canvas: document.getElementById('canvas'),
+  print: function (t) { console.log(t); },
+  printErr: function (t) { console.log(t); },
+  runStatus: '', gameStatus: '',
+  showStatus: function () { var t = Module.runStatus || Module.gameStatus; statusEl.textContent = t; statusEl.style.display = t ? '' : 'none'; },
+  setStatus: function (t) { Module.runStatus = t; Module.showStatus(); },
+  akStatus: function (t) { Module.gameStatus = t; Module.showStatus(); },
+  akSync: akSync,
+  akPickRom: function () { if (Date.now() - pickedAt > 1500) pickNow(); },
+  akRomLoaded: function () { romLoaded = true; pickBtn.style.display = 'none'; },
+  preRun: [function () {
+    new URLSearchParams(location.search).getAll('env').forEach(function (kv) {
+      var i = kv.indexOf('='); if (i > 0) Module.ENV[kv.slice(0, i)] = kv.slice(i + 1);
+    });
+    var dpr = window.devicePixelRatio || 1;
+    if (Module.ENV.AK_LOW_DPI === undefined && dpr >= 2) {
+      Module.ENV.AK_LOW_DPI = '1';
+      if (Math.abs(dpr - Math.round(dpr)) < 0.01) Module.canvas.style.imageRendering = 'pixelated';
+      console.log('screen: ' + dpr + ' pixels a point, the game drawn at 1 (the page doubles it' + (Module.canvas.style.imageRendering ? ', sharp)' : ', smoothed)'));
+    }
+    if (!Module.ENV.AK_TEST_HZ) {
+      Module.addRunDependency('hz');
+      var t0 = 0, n = 0;
+      var tick = function (t) {
+        if (n++ === 2) t0 = t;
+        if (n < 40) { requestAnimationFrame(tick); return; }
+        var hz = 1000 * (n - 3) / (t - t0), rates = [50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 360];
+        var best = rates.reduce(function (a, b) { return Math.abs(b - hz) < Math.abs(a - hz) ? b : a; });
+        if (Math.abs(best - hz) < best * 0.04) Module.ENV.AK_TEST_HZ = String(best);
+        console.log('the screen: ' + hz.toFixed(1) + ' frames a second measured' + (Module.ENV.AK_TEST_HZ ? ', taken as ' + best + ' Hz' : ''));
+        Module.removeRunDependency('hz');
+      };
+      requestAnimationFrame(tick);
+    }
+    Module.FS.mkdir('/data');
+    Module.FS.mount(Module.IDBFS, {}, '/data');
+    Module.addRunDependency('data');
+    Module.FS.syncfs(true, function (err) {
+      if (err) console.log('reading from the browser failed', err);
+      Module.removeRunDependency('data');
+    });
+  }],
+  onRuntimeInitialized: function () {
+    Module.setStatus('');
+    setTimeout(function () { if (!romLoaded) pickBtn.style.display = 'block'; }, 1500);
+  }
+};
+new MutationObserver(function () {
+  var hid = document.getElementById('SDL3_fill_document_background_elements');
+  if (!hid) return;
+  ['status', 'rom', 'pick', 'fs'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el && hid.contains(el)) document.body.appendChild(el);
+  });
+}).observe(document.body, { childList: true });
+try {
+  var gl2 = document.createElement('canvas').getContext('webgl2'), dbg = gl2 && gl2.getExtension('WEBGL_debug_renderer_info');
+  console.log('browser: ' + navigator.userAgent + '; WebGL2 ' + (gl2 ? 'yes' : 'NO') +
+              (dbg ? ', GPU ' + gl2.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''));
+} catch (e) { console.log('browser: ' + navigator.userAgent + '; WebGL2 check failed: ' + e); }
+if (!self.crossOriginIsolated) statusEl.textContent = 'This page needs to be served with cross-origin isolation (tools/web/serve.py does it).';
+setInterval(akSync, 5000);
+addEventListener('pagehide', akSync);
+document.addEventListener('visibilitychange', function () { if (document.hidden) akSync(); });
+</script>
+<script async src="alexkidd.js"></script>
+</body>
+</html>

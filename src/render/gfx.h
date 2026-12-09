@@ -62,6 +62,10 @@ public:
     virtual Buffer* buffer(size_t bytes) = 0;
     virtual void upload(Buffer* b, const void* data, size_t bytes) = 0;
     virtual Pipeline* pipeline(const PipelineDesc& d, std::string* err) = 0;
+    virtual bool ready(Pipeline* p, std::string* err = nullptr) {
+        (void)p, (void)err;
+        return true;
+    }
     virtual void destroy(Texture* t) = 0;
     virtual void destroy(Buffer* b) = 0;
     virtual void destroy(Pipeline* p) = 0;

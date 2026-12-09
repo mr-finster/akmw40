@@ -132,7 +132,9 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
 .scr img,.scr video{display:block; width:100%; height:auto; aspect-ratio:16/9; image-rendering:pixelated; background:#000}
 .tvbtn{position:absolute; inset:0; width:100%; cursor:pointer}
 .tvbtn:focus-visible{outline-offset:8px}
-.cta{margin-top:64px}
+.cta{margin-top:64px; display:flex; flex-wrap:wrap; justify-content:center; gap:28px 32px}
+.get.play{background:#fff}
+.get.play:hover{background:#F8D020}
 .get{font-size:22px; line-height:22px; color:#000; background:#F8D020; padding:18px 34px 18px 22px; gap:16px;
   box-shadow:inset 0 0 0 4px #000, 8px 8px 0 #000}
 .get .si{width:36px; height:36px; box-sizing:content-box; padding:2px; vertical-align:middle; flex:none}
@@ -191,9 +193,11 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
           <li data-os="mac"><a href="%MAC_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>macOS <small>macOS 10.13+, Apple silicon and Intel</small></a></li>
           <li data-os="linux"><a href="%LINUX_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>Linux <small>and Steam Deck, x86-64</small></a></li>
           <li data-os="arm"><a href="%ARM_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>Linux on ARM <small>ARM64: Raspberry Pi 5, ARM laptops</small></a></li>
+          <li data-os="android"><a href="%AND_URL%"><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Android <small>8.0 and later, phones and tablets (APK)</small></a></li>
         </ul>
         <p>You&rsquo;ll need your own copy of the game (a <code>.sms</code> file, or a <code>.zip</code> with one inside). <a href="%REPO%/releases/latest" target="_blank" rel="noopener">Release notes</a></p>
       </div></span>
+    <a class="get play" href="play/"><img class="si" src="img/icons/alex.png" alt="" width="18" height="18">Play in browser</a>
   </div>
   <nav class="more" data-modal aria-label="More about it">
     <span class="info why"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/ball.png" alt="" width="18" height="18">The story</button>
@@ -227,9 +231,9 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
         <h2>You need</h2>
         <p><b>Alex Kidd in Miracle World (USA, Europe) (Rev 1),</b> a <code>.sms</code> file. A <code>.zip</code> with it inside is fine too. SHA-1 <code style="word-break:break-all">6d052e0cca3f2712434efd856f733c03011be41c</code>.</p>
         <p>The first release (no Rev), the Japanese release and the Master System II's built-in version won't work. Load one and the game will tell you it's the wrong one.</p>
-        <p>Nothing from the game comes in the download apart from the icon. The 40 Year art gets made from your copy, on your own computer, the first time you start it (about half a minute), and it never leaves it.</p>
+        <p>Nothing from the game comes in the download apart from the icon. The 40 Year art gets made from your copy, on your own device, the first time you start it (a few seconds on a computer, about 20 in a browser), and it never leaves it.</p>
         <h2>Where it goes</h2>
-        <p>It asks for your ROM the first time and remembers it. You can also drop it in the <code>roms</code> folder next to the game, or just drag it onto the window.</p>
+        <p>It asks for your ROM the first time and remembers it. You can also drop it in the <code>roms</code> folder next to the game, or just drag it onto the window. In the browser and on Android, pick it when it asks; it stays on your device.</p>
       </div></span>
     <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/letter.png" alt="" width="18" height="18">Install</button>
       <div class="pop wide" role="dialog" aria-label="Install">
@@ -237,7 +241,7 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
         <ol>
           <li>Unzip the <b>AlexKidd</b> folder anywhere.</li>
           <li>Run <b>AlexKidd.exe</b>. It isn't signed, so if SmartScreen stops it, choose <b>More info</b>, then <b>Run anyway</b>.</li>
-          <li>Choose your ROM when it asks. The first start makes the 40 Year art (about half a minute).</li>
+          <li>Choose your ROM when it asks. The first start makes the 40 Year art (a few seconds).</li>
         </ol>
         <h2><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Mac</h2>
         <ol>
@@ -251,7 +255,19 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
           <li>Put your <code>.sms</code> (or a <code>.zip</code> with it inside) in <code>AlexKidd/roms</code> and run <b>AlexKidd.sh</b>.</li>
           <li>On Steam Deck, go Steam &gt; Add a Non-Steam Game &gt; Browse, set the file type to All files and pick <code>AlexKidd.sh</code>. Leave Proton off, since it's a native Linux game. Play it in Game Mode with the default Gamepad layout.</li>
         </ol>
-        <p><b>Everything stays in the game's folder.</b> Your settings, the quicksave, the 40 Year art and a copy of your ROM, so you can move it around or put it on a USB stick. Delete <code>portable.txt</code> if you'd rather keep them in your user folder.</p>
+        <h2><svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Android</h2>
+        <ol>
+          <li>Download <b>AlexKidd-android.apk</b> on your phone or tablet and open it.</li>
+          <li>Allow installs from your browser when Android asks, then <b>Install</b>.</li>
+          <li>Open <b>Alex Kidd 40</b> and pick your ROM. The on-screen buttons go away when you use a controller.</li>
+        </ol>
+        <h2>In your browser</h2>
+        <ol>
+          <li>Hit <b>Play in browser</b> (Chrome, Edge, Firefox or Safari) and pick your ROM. It stays in your browser and is never uploaded.</li>
+          <li>The first visit makes the 40 Year art (about 20 seconds). Every visit, the browser prepares the graphics for a few seconds before the title.</li>
+          <li>It's great for a quick go anywhere. For the smoothest play, especially on an older or low-power machine, grab the download for your system.</li>
+        </ol>
+                <p><b>Everything stays in the game's folder.</b> Your settings, the quicksave, the 40 Year art and a copy of your ROM, so you can move it around or put it on a USB stick. Delete <code>portable.txt</code> if you'd rather keep them in your user folder.</p>
       </div></span>
     <span class="info"><button class="lnk" aria-expanded="false"><img class="si" src="img/icons/bracelet.png" alt="" width="18" height="18">Controls</button>
       <div class="pop wide" role="dialog" aria-label="Controls">
@@ -281,8 +297,15 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
       <div class="pop" role="dialog" aria-label="Changelog">
         <p><b>%VERSION%</b> &middot; %DATE%</p>
         <ul>
-          <li><b>Happy 40th, Alex.</b> The first release. The 40 Year art, widescreen up to 32:9, smooth motion, FM music, rewind and fast forward, Miracle Run, the Arena and 13 languages, for Windows, Mac, Linux, the Steam Deck and Linux on ARM.</li>
+          <li><b>Play in your browser</b>, no download needed, on computers and phones (touch controls included). Great for a quick go; the downloads run smoother on older or low-power machines.</li>
+          <li><b>Android</b>: phones and tablets, touch or controller.</li>
+          <li><b>Controls feel snappier</b>: quick taps are never missed now, and a jump with a direction held right after the menu counts.</li>
+          <li><b>The 40 Year art is made about twice as fast</b> the first time you start.</li>
+          <li>Menus that fit any screen, a phone held upright too, and lots of small fixes.</li>
         </ul>
+<details><summary>v1.0.0</summary><ul>
+          <li><b>Happy 40th, Alex.</b> The first release. The 40 Year art, widescreen up to 32:9, smooth motion, FM music, rewind and fast forward, Miracle Run, the Arena and 13 languages, for Windows, Mac, Linux, the Steam Deck and Linux on ARM.</li>
+        </ul></details>
       </div></span>
     <span class="info"><a class="lnk" href="%REPO%" target="_blank" rel="noopener"><img class="si" src="img/icons/cane.png" alt="" width="18" height="18">GitHub</a></span>
     <span class="info"><a class="lnk" id="support" href="https://buymeacoffee.com/mrfinster" target="_blank" rel="noopener"><img class="si" src="img/icons/alex.png" alt="" width="18" height="18">Support me</a></span>
@@ -305,7 +328,7 @@ if (clip) {
 }
 
 { const ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
-  const os = /Win/.test(p + ua) ? 'win' : /Mac|iPhone|iPad/.test(p + ua) ? 'mac' : /aarch64|arm/i.test(p + ua) ? 'arm' : /Linux|X11/.test(p + ua) ? 'linux' : '';
+  const os = /Android/.test(ua) ? 'android' : /iPhone|iPad/.test(ua) ? '' : /Win/.test(p + ua) ? 'win' : /Mac/.test(p + ua) ? 'mac' : /aarch64|arm/i.test(p + ua) ? 'arm' : /Linux|X11/.test(p + ua) ? 'linux' : '';
   const li = os && document.querySelector('.pop.dl li[data-os="' + os + '"]');
   if (li) { li.classList.add('here'); li.parentNode.prepend(li); } }
 

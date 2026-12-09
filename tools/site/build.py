@@ -9,7 +9,8 @@ README_MEDIA = ('trailer.png', 'art-flip.gif', 'widescreen.gif', 'rewind.gif', '
                 'sixteen-bit.gif', 'title.png', 'tablet.png', 'gold-cartridge.jpg', 'art-steps.png', 'art-tile-zoom.png',
                 'backdrop-layers.gif')
 FILES = {'%WIN_FILE%': 'AlexKidd-windows.zip', '%MAC_FILE%': 'AlexKidd-mac.zip',
-         '%LINUX_FILE%': 'AlexKidd-linux-x86_64.tar.gz', '%ARM_FILE%': 'AlexKidd-linux-arm64.tar.gz'}
+         '%LINUX_FILE%': 'AlexKidd-linux-x86_64.tar.gz', '%ARM_FILE%': 'AlexKidd-linux-arm64.tar.gz',
+         '%AND_FILE%': 'AlexKidd-android.apk'}
 
 MEDIA = ('media/trailer.mp4', 'media/screen.mp4', 'media/screen.webp', 'media/poster.jpg', 'media/og.jpg', 'img/lockup.png')
 
@@ -104,6 +105,12 @@ def main():
     open(os.path.join(OUT, 'index.html'), 'w').write(page)
     with open(os.path.join(ROOT, 'tools', 'site', '_headers')) as f:
         open(os.path.join(OUT, '_headers'), 'w').write(f.read())
+    web = os.path.join(ROOT, 'build', 'web', 'out')
+    if os.path.isfile(os.path.join(web, 'alexkidd.wasm')):
+        os.makedirs(os.path.join(OUT, 'play'), exist_ok=True)
+        for f in ('index.html', 'alexkidd.js', 'alexkidd.wasm'):
+            shutil.copy(os.path.join(web, f), os.path.join(OUT, 'play', f))
+        print('build/site/play: the browser build')
     print('build/site: ready (%s)' % a.version)
 
 

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -667,12 +668,36 @@ bool make(const std::vector<uint8_t>& rom, const std::string& out_path, Progress
     bool producing = true;
     std::atomic<int> redrawn{0};
     double enhance_s = 0;
+    struct Kept {
+        uint64_t h;
+        Img in;
+        std::shared_ptr<const Img> out;
+    };
+    constexpr size_t kRedrawsKept = 96;
+    std::deque<Kept> kept_redraws;
+    std::mutex kept_mu;
+    int redraws_reused = 0;
+    auto redraw = [&](const Img& im) -> std::shared_ptr<const Img> {
+        uint64_t h = 1469598103934665603ull ^ (uint64_t(im.w) << 32 | uint32_t(im.h));
+        for (uint8_t b : im.px) h = (h ^ b) * 1099511628211ull;
+        {
+            std::lock_guard<std::mutex> lk(kept_mu);
+            for (const Kept& k : kept_redraws)
+                if (k.h == h && k.in.w == im.w && k.in.h == im.h && k.in.px == im.px) return redraws_reused++, k.out;
+        }
+        auto out = std::make_shared<const Img>(enhance_bg(im));
+        std::lock_guard<std::mutex> lk(kept_mu);
+        kept_redraws.push_back({h, im, out});
+        if (kept_redraws.size() > kRedrawsKept) kept_redraws.pop_front();
+        return out;
+    };
     auto consume = [&](Dump& d) {
         const uint64_t rank = pair_rank(d.dir);
         const bool in_pairs = rank < 1000 && !d.sprites;
         if (in_pairs) {
             const auto e0 = std::chrono::steady_clock::now();
-            const Img e = enhance_bg(d.img);
+            const std::shared_ptr<const Img> ep = redraw(d.img);
+            const Img& e = *ep;
             const double es = std::chrono::duration<double>(std::chrono::steady_clock::now() - e0).count();
             if (!keep.empty()) {
                 mkdirs(keep + "/redraw/" + d.dir);
@@ -839,7 +864,7 @@ bool make(const std::vector<uint8_t>& rom, const std::string& out_path, Progress
     prog.set_step("Redrawing the last pictures");
     for (std::thread& t : redrawers) t.join();
     if (cancelled || prog.cancel) return *err = "cancelled", false;
-    log("dumps and redraws done (%d redrawn, %.1f s redrawing)", redrawn.load(), enhance_s);
+    log("dumps and redraws done (%d redrawn, %d of them the same picture as one kept, %.1f s redrawing)", redrawn.load(), redraws_reused, enhance_s);
     prog.done = total + pic_work;
 
     prog.set_step("Painting the scenery");
@@ -1252,7 +1277,9 @@ bool make(const std::vector<uint8_t>& rom, const std::string& out_path, Progress
     wrote = fclose(f) == 0 && wrote;
     if (wrote) remove(out_path.c_str());
 #else
+#ifndef __EMSCRIPTEN__
     fsync(fileno(f));
+#endif
     wrote = fclose(f) == 0 && wrote;
 #endif
     if (!wrote || rename(tmp.c_str(), out_path.c_str()) != 0) {

@@ -1,0 +1,83 @@
+plugins {
+    id 'com.android.application'
+}
+
+def gitText = { List<String> args ->
+    try {
+        return providers.exec { commandLine(['git'] + args); workingDir = rootDir }.standardOutput.asText.get().trim()
+    } catch (Exception ignored) {
+        return ''
+    }
+}
+def akVersionName = System.getenv('AK_VERSION') ?: (gitText(['describe', '--tags', '--always']) ?: '0.0.0')
+def akVersionCode = {
+    def m = (akVersionName =~ /^v?(\d+)\.(\d+)\.(\d+)/)
+    m ? (m[0][1] as int) * 10000 + (m[0][2] as int) * 100 + (m[0][3] as int) : 1
+}()
+
+def signingFile = file(System.getenv('AKMW_ANDROID_SIGNING') ?: "${System.getProperty('user.home')}/.akmw40/android-signing.properties")
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'org.libsdl.app'
+    compileSdk 34
+    buildToolsVersion '34.0.0'
+    ndkVersion '30.0.16248370'
+
+    defaultConfig {
+        applicationId 'com.akmw40.alexkidd'
+        minSdk 26
+        targetSdk 34
+        versionCode akVersionCode
+        versionName akVersionName
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', "-DAK_VERSION=${akVersionName}"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    sourceSets.main.res.srcDirs += "${rootDir}/../build/android/res"
+
+    lint {
+        checkReleaseBuilds false
+    }
+
+    signingConfigs {
+        release {
+            if (signing['storeFile']) {
+                storeFile file(signing['storeFile'])
+                storePassword signing['storePassword']
+                keyAlias signing['keyAlias']
+                keyPassword signing['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+}

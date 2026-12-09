@@ -13,3 +13,9 @@ __pycache__/
 *.pack.id
 /functions/
 .refhit-url
+
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties
