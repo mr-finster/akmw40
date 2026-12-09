@@ -497,7 +497,7 @@ Grab the latest from **[Releases](https://github.com/mr-finster/akmw40/releases/
 **[akmw40.pages.dev](https://akmw40.pages.dev)**.
 
 **In your browser:** open **[akmw40.pages.dev/play](https://akmw40.pages.dev/play/)** in Chrome, Edge, Firefox or
-Safari and pick your ROM. It stays in your browser and is never uploaded. The first visit makes the 40 Year art (about
+Safari (iPhone and iPad included) and pick your ROM. It stays in your browser and is never uploaded. The first visit makes the 40 Year art (about
 20 seconds), and each visit prepares the graphics for a few seconds before the title. Touch controls on phones.
 It's great for a quick go anywhere; for the smoothest play, especially on an older or low-power machine, grab the
 download for your system.
@@ -508,7 +508,7 @@ download for your system.
 | Windows | `AlexKidd-windows.zip` | Windows 10 (1903) or 11, 64-bit |
 | Linux | `AlexKidd-linux-x86_64.tar.gz` | x86-64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3, Arch) |
 | Android | `AlexKidd-android.apk` | Android 8.0 or later, phones and tablets, touch or a controller |
-| Linux on ARM | `AlexKidd-linux-arm64.tar.gz` | ARM64 (a Raspberry Pi 5, ARM laptops and boards), glibc 2.35+ (Ubuntu 22.04, Debian 12, Raspberry Pi OS bookworm) |
+| Linux ARM | `AlexKidd-linux-arm64.tar.gz` | ARM64 (a Raspberry Pi 5, ARM laptops and boards), glibc 2.35+ (Ubuntu 22.04, Debian 12, Raspberry Pi OS bookworm) |
 
 1. Unpack it anywhere you can write to.
 2. Start it. It asks for your ROM once. You can also drop the `.sms` (or a `.zip` with it inside) in the `roms` folder next to it, or drag it onto
@@ -555,7 +555,7 @@ it in Game Mode with the default Gamepad layout.
 </details>
 
 <details>
-<summary><b>Linux on ARM</b></summary>
+<summary><b>Linux ARM</b></summary>
 
 The same thing for 64-bit ARM Linux (aarch64), like a Raspberry Pi 5 or ARM laptops and boards, with Vulkan or OpenGL
 3.3 drivers. `tar xzf AlexKidd-linux-arm64.tar.gz`, put your ROM in `AlexKidd/roms` and run `AlexKidd.sh`.

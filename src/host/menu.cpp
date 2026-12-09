@@ -666,10 +666,11 @@ void RunSetup::draw_k(render::Renderer& r, int w, int h, float k) const {
 }
 
 bool hud_round = false;
+float hud_min = 0;
 
-static float hud_dot(const render::Renderer& r) {
+float hud_dot(const render::Renderer& r) {
     const float k = float(r.out_h) / 192.0f * 0.6f;
-    return std::max(1.0f, hud_round ? std::floor(k + 0.5f) : std::floor(k));
+    return std::max({1.0f, hud_min, hud_round || k < 2 ? std::floor(k + 0.5f) : std::floor(k)});
 }
 
 static void draw_end(render::Renderer& r, int w, int h, const render::Frame::Hud& hud) {
@@ -959,7 +960,7 @@ void draw_hud(render::Renderer& r, int w, int h, const render::Frame::Hud& hud, 
     if ((hud.count >= 0 || !hud.banner.empty()) && r.out_h > 0 && !hud.end_on) {
         const std::string t = !hud.banner.empty() ? hud.banner : hud.count > 0 ? std::to_string(hud.count) : std::string(tr::GO);
         const uint32_t ink = !hud.banner.empty() ? hud.banner_rgba : kWhite;
-        const float k = std::max(1.0f, std::floor(float(r.out_h) / 192.0f * 0.6f));
+        const float k = hud_dot(r);
         float s = (hud.banner.empty() ? 4 : 3) * k;
         float ix0, ix1, iy0, iy1;
         render::ink_box(t, s, ix0, ix1, iy0, iy1);

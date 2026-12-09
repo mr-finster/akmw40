@@ -2091,6 +2091,7 @@ int main(int argc, char** argv) {
                             for (int i = 0; i < 4; i++) hud.wins[i] = got == 4 ? w[i] : atoi(n);
                         }
                     }
+                    hud_min = std::max(1.0f, std::floor(float(std::min(win_w, win_h)) / 360.0f));
                     draw_hud(ren, win_w, win_h, hud);
                     draw_marks(ren, win_w, win_h, hud);
                 }

@@ -74,6 +74,8 @@ android {
     buildTypes {
         debug {
             debuggable true
+            applicationIdSuffix '.test'
+            versionNameSuffix '-test'
         }
         release {
             minifyEnabled false

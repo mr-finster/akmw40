@@ -24,7 +24,34 @@ extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-EM_ASYNC_JS(void, web_next_frame, (), { await new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); });
+EM_ASYNC_JS(void, web_next_frame, (), {
+  await new Promise(function (r) {
+    var M = Module;
+    var go = function (t) {
+      if (M.akPrevT) {
+        var g = M.akGaps || (M.akGaps = []);
+        g.push(t - M.akPrevT); if (g.length > 40) g.shift();
+        if (g.length === 40 && ((M.akGapN = (M.akGapN | 0) + 1) % 20) === 0) {
+          var s = g.slice().sort(function (x, y) { return x - y; }), hz = 1000 / s[20];
+          var rates = [50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 360];
+          var best = rates.reduce(function (x, y) { return Math.abs(y - hz) < Math.abs(x - hz) ? y : x; });
+          if (Math.abs(best - hz) < best * 0.04 && best !== M.akScreenHz) {
+            M.akScreenHz = best;
+            M.akSkip = M.ENV.AK_WEB_UNCAPPED === '1' ? 1 : Math.max(1, Math.floor(best / 60 + 0.25));
+            M.akHz = best / M.akSkip;
+            console.log('the screen: ' + best + ' Hz, the game drawn at ' + M.akHz + ' a second');
+          }
+        }
+      }
+      M.akPrevT = t;
+      if (M.akSkip > 1 && M.akGoT && t - M.akGoT < (M.akSkip - 0.5) * 1000 / M.akScreenHz) { requestAnimationFrame(go); return; }
+      M.akGoT = t;
+      r();
+    };
+    requestAnimationFrame(go);
+  });
+});
+EM_JS(double, web_hz, (), { return Module.akHz || 0; });
 EM_JS(void, web_pick_rom, (), { if (Module.akPickRom) Module.akPickRom(); });
 EM_JS(void, web_sync, (), { if (Module.akSync) Module.akSync(); });
 EM_JS(void, web_rom_loaded, (), { if (Module.akRomLoaded) Module.akRomLoaded(); });
@@ -285,9 +312,9 @@ struct App {
         int held[SDL_SCANCODE_COUNT] = {};
         std::map<SDL_FingerID, std::vector<int>> fingers;
         float pad_x = 0, pad_y = 0, pad_r = 0;
-        float btn[4][4] = {};
+        float btn[6][4] = {};
     } touch;
-    struct TouchMap { SDL_Scancode sc[4]; std::string name[4]; };
+    struct TouchMap { SDL_Scancode sc[6] = {}; std::string name[6]; };
     int touch_screen() {
         const int gs = loaded ? game.m.ram[sym::v_gameState & 0x1fff] & 0x0f : -1;
         if (active_menu()) return 1;
@@ -314,7 +341,14 @@ struct App {
         if (!game.arena.on() && gs <= sym::STATE_TITLE_FROM_DEMO) return {{Z, X, Esc, Ent}, {ok, ok, menu, ok}};
         if (gs == sym::STATE_MAP) return {{Z, X, Esc, Ent}, {ok, ok, menu, caps(tr::M_RESUME)}};
         if (gs == sym::STATE_TEXT_BOX) return {{Z, X, Esc, Ent}, {ok, ok, menu, caps(tr::BIND_PAUSE)}};
-        return {{Z, X, Esc, Ent}, {caps(tr::BIND_PUNCH), caps(tr::BIND_JUMP), menu, caps(tr::BIND_PAUSE)}};
+        const auto P = SDL_Scancode(set.key[Settings::kPunch] & 511), J = SDL_Scancode(set.key[Settings::kJump] & 511);
+        const bool sw = set.swap_buttons[0] != 0;
+        TouchMap tm{{P, J, Esc, Ent}, {caps(sw ? tr::BIND_JUMP : tr::BIND_PUNCH), caps(sw ? tr::BIND_PUNCH : tr::BIND_JUMP), menu, caps(tr::BIND_PAUSE)}};
+        if (!game.arena.on()) {
+            tm.sc[4] = SDL_Scancode(set.key[Settings::kRewind] & 511), tm.name[4] = "<<";
+            tm.sc[5] = SDL_Scancode(set.key[Settings::kFast] & 511), tm.name[5] = ">>";
+        }
+        return tm;
     }
     void touch_layout(int w, int h) {
         const float u = float(std::min(w, h)) * 0.13f;
@@ -326,6 +360,14 @@ struct App {
         const float my = h > w ? touch.pad_y - touch.pad_r * 1.25f - u * 0.9f : float(h) - u * 0.75f;
         at(2, float(w) / 2 - u * 1.9f, my, u * 1.6f, u * 0.55f);
         at(3, float(w) / 2 + u * 0.3f, my, u * 1.6f, u * 0.55f);
+        float ty = u * 0.35f;
+        if (const render::Frame::Hud* hn = set.hud ? hud_now() : nullptr; hn && !hn->time.empty() && ren.out_h > 0) {
+            const float kd = hud_dot(ren);
+            const float t0 = float(ren.out_y) + 4 * kd, t1 = t0 + 26 * kd;
+            if (ty < t1 && ty + u * 0.55f > t0) ty = t1 + u * 0.2f;
+        }
+        at(4, u * 0.35f, ty, u * 1.2f, u * 0.55f);
+        at(5, u * 0.35f + u * 1.4f, ty, u * 1.2f, u * 0.55f);
     }
     void touch_key(int sc, bool down) {
         int& n = touch.held[sc];
@@ -351,7 +393,8 @@ struct App {
             return ks;
         }
         const TouchMap tm = touch_map();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 6; i++) {
+            if (!tm.sc[i]) continue;
             const float* r = touch.btn[i], m = r[3] * 0.2f;
             if (x >= r[0] - m && x < r[0] + r[2] + m && y >= r[1] - m && y < r[1] + r[3] + m) ks.push_back(tm.sc[i]);
         }
@@ -383,22 +426,31 @@ struct App {
         for (auto& [f, ks] : touch.fingers) for (int k : ks) touch_key(k, false);
         touch.fingers.clear(), touch.on = touch.any = false;
     }
+    void touch_span(int w, int h, float x0, float x1, float y, uint32_t c) {
+        if (x1 <= x0) return;
+        const float a = float(c & 0xff);
+        auto px = [&](float x, float cover) {
+            if (cover > 0.02f) ren.draw_rect(w, h, x, y, 1, 1, (c & 0xffffff00u) | uint32_t(std::lround(a * std::min(1.0f, cover))));
+        };
+        const float l = std::ceil(x0), r = std::floor(x1);
+        if (r < l) return px(std::floor(x0), x1 - x0);
+        px(l - 1, l - x0);
+        if (r > l) ren.draw_rect(w, h, l, y, r - l, 1, c);
+        px(r, x1 - r);
+    }
     void touch_disc(int w, int h, float cx, float cy, float r, float r_in, uint32_t c) {
-        const float step = std::max(1.0f, r / 40.0f);
-        for (float y = -r; y < r; y += step) {
-            const float m = y + step * 0.5f, wo = std::sqrt(std::max(0.0f, r * r - m * m));
+        for (float y = std::floor(cy - r); y < cy + r; y += 1) {
+            const float m = y + 0.5f - cy, wo = std::sqrt(std::max(0.0f, r * r - m * m));
             const float wi = std::fabs(m) < r_in ? std::sqrt(r_in * r_in - m * m) : 0.0f;
-            if (wi <= 0) ren.draw_rect(w, h, cx - wo, cy + y, wo * 2, step, c);
-            else ren.draw_rect(w, h, cx - wo, cy + y, wo - wi, step, c), ren.draw_rect(w, h, cx + wi, cy + y, wo - wi, step, c);
+            if (wi <= 0) touch_span(w, h, cx - wo, cx + wo, y, c);
+            else touch_span(w, h, cx - wo, cx - wi, y, c), touch_span(w, h, cx + wi, cx + wo, y, c);
         }
     }
     void touch_pill(int w, int h, const float* b, uint32_t c) {
-        const float r = b[3] / 2, step = std::max(1.0f, r / 30.0f);
-        ren.draw_rect(w, h, b[0] + r, b[1], b[2] - 2 * r, b[3], c);
-        for (float y = -r; y < r; y += step) {
-            const float m = y + step * 0.5f, wo = std::sqrt(std::max(0.0f, r * r - m * m));
-            ren.draw_rect(w, h, b[0] + r - wo, b[1] + r + y, wo, step, c);
-            ren.draw_rect(w, h, b[0] + b[2] - r, b[1] + r + y, wo, step, c);
+        const float r = b[3] / 2, cy = b[1] + r, l = b[0] + r, rr = b[0] + b[2] - r;
+        for (float y = std::floor(b[1]); y < b[1] + b[3]; y += 1) {
+            const float m = y + 0.5f - cy, wo = std::sqrt(std::max(0.0f, r * r - m * m));
+            touch_span(w, h, l - wo, rr + wo, y, c);
         }
     }
     void draw_touch(int w, int h, float k) {
@@ -418,11 +470,13 @@ struct App {
         lit(SDL_SCANCODE_RIGHT, cx + arm, cy - arm, reach - arm, arm * 2);
         const TouchMap tm = touch_map();
         auto fit = [&](int i) {
-            const float room = (i < 2 ? 0.66f : 0.72f) * touch.btn[i][2], one = render::Renderer::text_width(tm.name[i], 1.0f);
-            return std::clamp(std::floor(room / std::max(1.0f, one)), 1.0f, std::max(2.0f, std::floor(k)));
+            const float room = (i < 2 ? 0.68f : 0.72f) * touch.btn[i][2], one = render::Renderer::text_width(tm.name[i], 1.0f);
+            return std::clamp(std::floor(room / std::max(1.0f, one) + (i < 2 ? 0.35f : 0.0f)), 1.0f, std::max(2.0f, std::floor(k)));
         };
         const float tk_round = std::min(fit(0), fit(1)), tk_bar = std::min(fit(2), fit(3));
-        for (int i = 0; i < 4; i++) {
+        const float tk_small = tm.sc[4] ? std::min(fit(4), fit(5)) : 1.0f;
+        for (int i = 0; i < 6; i++) {
+            if (!tm.sc[i]) continue;
             const float* b = touch.btn[i];
             const bool down = touch.held[tm.sc[i]] > 0;
             if (i < 2) {
@@ -432,7 +486,7 @@ struct App {
             } else {
                 touch_pill(w, h, b, down ? 0xffffff70 : 0xffffff2e);
             }
-            const float tk = i < 2 ? tk_round : tk_bar, tw = render::Renderer::text_width(tm.name[i], tk);
+            const float tk = i < 2 ? tk_round : i < 4 ? tk_bar : tk_small, tw = render::Renderer::text_width(tm.name[i], tk);
             ren.draw_text(w, h, {std::round(b[0] + (b[2] - tw) / 2), std::round(b[1] + (b[3] - 7 * tk) / 2), tk, 0xffffffe0, tm.name[i]});
         }
     }
@@ -1036,7 +1090,9 @@ struct App {
     void draw_shaders_progress(int w, int h, float k) {
         ren.draw_rect(w, h, 0, 0, float(w), float(h), 0x000000ff);
         auto centred = [&](float y, float size, uint32_t c, const std::string& t) {
-            ren.draw_text(w, h, {std::round((w - render::Renderer::text_width(t, size)) / 2), y, size, c, t});
+            const float fit = (float(w) - 8 * k) / std::max(1.0f, render::Renderer::text_width(t, 1.0f));
+            size = std::max(1.0f, std::floor(std::min(size, fit)));
+            ren.draw_text(w, h, {std::round((w - render::Renderer::text_width(t, size)) / 2), std::round(y), size, c, t});
         };
         centred(h * 0.30f, k * 1.5f, 0xffffffff, caps(kTitle));
         centred(h * 0.42f, k, 0xffff55ff, tr::SHADERS_PREPARING);
@@ -1053,7 +1109,9 @@ struct App {
     void draw_pack_progress(int w, int h, float k) {
         ren.draw_rect(w, h, 0, 0, float(w), float(h), 0x000000ff);
         auto centred = [&](float y, float size, uint32_t c, const std::string& t) {
-            ren.draw_text(w, h, {std::round((w - render::Renderer::text_width(t, size)) / 2), y, size, c, t});
+            const float fit = (float(w) - 8 * k) / std::max(1.0f, render::Renderer::text_width(t, 1.0f));
+            size = std::max(1.0f, std::floor(std::min(size, fit)));
+            ren.draw_text(w, h, {std::round((w - render::Renderer::text_width(t, size)) / 2), std::round(y), size, c, t});
         };
         centred(h * 0.30f, k * 1.5f, 0xffffffff, caps(kTitle));
         centred(h * 0.42f, k, 0xffff55ff, tr::PACK_MAKING);
@@ -2871,10 +2929,12 @@ struct App {
         ren.draw(pic, v, frames_drawn++);
         if (start_cover) ren.draw_rect(w, h, 0, 0, float(w), float(h), 0x000000ff);
         if (art_pending) art_pending = 0, apply_art_toggle();
+        hud_min = std::max(1.0f, std::floor(float(std::min(w, h)) / 360.0f));
         if (const render::Frame::Hud* hn = loaded && reset_fx != 1 ? hud_now() : nullptr; hn && (set.hud || hn->end_on || hn->count >= 0 || !hn->banner.empty())) draw_hud(ren, w, h, *hn, fast_shown);
         if (const render::Frame::Hud* hn = loaded && reset_fx != 1 ? hud_now() : nullptr) draw_marks(ren, w, h, *hn);
         if (reset_fx == 1 && !quit_iris && now_ms() - reset_fx_t0 >= kIrisMs) reset_to_title(), reset_fx = 2, reset_fx_t0 = now_ms(), reset_black = true;
-        const float k = std::clamp(std::min(float(h) / 360.0f, h > w ? float(w) / 360.0f : 1e9f), 1.5f, 4.0f);
+        const float k0 = std::clamp(std::min(float(h) / 360.0f, h > w ? float(w) / 360.0f : 1e9f), 1.5f, 4.0f);
+        const float k = h > w ? std::max(1.0f, std::floor(k0)) : k0;
         if (pack_making) draw_pack_progress(w, h, k);
         else if (shaders_wait()) draw_shaders_progress(w, h, k);
         if (!loaded) {
@@ -3441,6 +3501,10 @@ int main(int argc, char** argv) {
     while (a.running) {
 #ifdef __EMSCRIPTEN__
         web_next_frame();
+        if (const float hz = float(web_hz()); hz >= 30 && std::fabs(hz - a.refresh) > 0.5f) {
+            a.refresh = hz, a.scale_trial_restart("the screen's rate changed");
+            a.pq_reset(), a.pq_runs = 0;
+        }
 #endif
         a.touch_screen_tick();
         if (!a.rec.script.empty() || !a.rec.acts.empty()) a.rec_script();

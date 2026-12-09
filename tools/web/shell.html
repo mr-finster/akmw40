@@ -76,10 +76,17 @@ var Module = {
       var i = kv.indexOf('='); if (i > 0) Module.ENV[kv.slice(0, i)] = kv.slice(i + 1);
     });
     var dpr = window.devicePixelRatio || 1;
-    if (Module.ENV.AK_LOW_DPI === undefined && dpr >= 2) {
+    var touchy = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (Module.ENV.AK_LOW_DPI === undefined && dpr >= 2 && !touchy) {
       Module.ENV.AK_LOW_DPI = '1';
       if (Math.abs(dpr - Math.round(dpr)) < 0.01) Module.canvas.style.imageRendering = 'pixelated';
       console.log('screen: ' + dpr + ' pixels a point, the game drawn at 1 (the page doubles it' + (Module.canvas.style.imageRendering ? ', sharp)' : ', smoothed)'));
+    }
+    if (Module.ENV.AK_LOW_DPI === undefined && dpr > 2 && touchy) {
+      try {
+        Object.defineProperty(window, 'devicePixelRatio', { get: function () { return 2; }, configurable: true });
+        console.log('screen: ' + dpr + ' pixels a point, the game drawn at 2');
+      } catch (e) { console.log('screen: ' + dpr + ' pixels a point, kept (' + e + ')'); }
     }
     if (!Module.ENV.AK_TEST_HZ) {
       Module.addRunDependency('hz');
@@ -89,8 +96,13 @@ var Module = {
         if (n < 40) { requestAnimationFrame(tick); return; }
         var hz = 1000 * (n - 3) / (t - t0), rates = [50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 360];
         var best = rates.reduce(function (a, b) { return Math.abs(b - hz) < Math.abs(a - hz) ? b : a; });
-        if (Math.abs(best - hz) < best * 0.04) Module.ENV.AK_TEST_HZ = String(best);
-        console.log('the screen: ' + hz.toFixed(1) + ' frames a second measured' + (Module.ENV.AK_TEST_HZ ? ', taken as ' + best + ' Hz' : ''));
+        if (Math.abs(best - hz) < best * 0.04) {
+          Module.akScreenHz = best;
+          Module.akSkip = Module.ENV.AK_WEB_UNCAPPED === '1' ? 1 : Math.max(1, Math.floor(best / 60 + 0.25));
+          Module.akHz = best / Module.akSkip;
+          Module.ENV.AK_TEST_HZ = String(Module.akHz);
+        }
+        console.log('the screen: ' + hz.toFixed(1) + ' frames a second measured' + (Module.ENV.AK_TEST_HZ ? ', taken as ' + best + ' Hz, the game drawn at ' + Module.akHz : ''));
         Module.removeRunDependency('hz');
       };
       requestAnimationFrame(tick);

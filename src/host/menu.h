@@ -99,3 +99,5 @@ void draw_marks(render::Renderer& r, int w, int h, const render::Frame::Hud& hud
 void draw_badge(render::Renderer& r, int w, int h, float k, const std::string& head, const std::string& line, float a);
 void draw_button(render::Renderer& r, int w, int h, float cx, float y, float k, const std::string& label, bool hot, float out[4]);
 extern bool hud_round;
+extern float hud_min;
+float hud_dot(const render::Renderer& r);
