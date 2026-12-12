@@ -61,4 +61,6 @@ struct Vdp {
     uint16_t sprite_tiles() const { return (reg[6] & 0x04) << 11; }
 };
 
+void draw_recorded(const FrameRecord& rec, uint32_t* out);
+
 }

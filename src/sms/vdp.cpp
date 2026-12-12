@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include "vdp.h"
 
 namespace sms {
@@ -230,6 +231,21 @@ void Vdp::draw_line(int y, bool picture) {
     }
     if (reg[0] & 0x20)
         for (int x = 0; x < 8; x++) out[x] = backdrop;
+}
+
+void draw_recorded(const FrameRecord& rec, uint32_t* out) {
+    static thread_local std::unique_ptr<Vdp> scratch;
+    if (!scratch) scratch = std::make_unique<Vdp>();
+    Vdp& v = *scratch;
+    memcpy(v.vram, rec.vram, sizeof v.vram);
+    for (int y = 0; y < kHeight; y++) {
+        const LineState& ls = rec.line[y];
+        memcpy(v.reg, ls.reg, sizeof ls.reg);
+        memcpy(v.cram, ls.cram, sizeof v.cram);
+        v.vscroll_latched = ls.vscroll;
+        v.draw_line(y, true);
+    }
+    memcpy(out, v.fb, sizeof v.fb);
 }
 
 }

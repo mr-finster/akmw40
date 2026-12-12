@@ -39,6 +39,7 @@ struct Machine {
     CpuRunner run_cpu = nullptr;
     uint64_t frame_count = 0;
     bool unseen = false;
+    bool own_picture = true;
 
     bool load_rom(const std::vector<uint8_t>& data, std::string* err);
     void reset();

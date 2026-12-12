@@ -32,29 +32,58 @@ EM_ASYNC_JS(void, web_next_frame, (), {
         var g = M.akGaps || (M.akGaps = []);
         g.push(t - M.akPrevT); if (g.length > 40) g.shift();
         if (g.length === 40 && ((M.akGapN = (M.akGapN | 0) + 1) % 20) === 0) {
-          var s = g.slice().sort(function (x, y) { return x - y; }), hz = 1000 / s[20];
-          var rates = [50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 360];
+          var old = M.ENV.AK_WEB_HZ_MEDIAN_OLD === '1';
+          var s = g.slice().sort(function (x, y) { return x - y; }), hz = 1000 / s[old ? 20 : 10];
+          var rates = [30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 360];
           var best = rates.reduce(function (x, y) { return Math.abs(y - hz) < Math.abs(x - hz) ? y : x; });
-          if (Math.abs(best - hz) < best * 0.04 && best !== M.akScreenHz) {
+          var slower = !old && M.akScreenHz && best < M.akScreenHz;
+          var sure = !slower || M.akSlowerSeen === best;
+          M.akSlowerSeen = slower ? best : 0;
+          if (Math.abs(best - hz) < best * 0.04 && best !== M.akScreenHz && sure) {
             M.akScreenHz = best;
-            M.akSkip = M.ENV.AK_WEB_UNCAPPED === '1' ? 1 : Math.max(1, Math.floor(best / 60 + 0.25));
-            M.akHz = best / M.akSkip;
-            console.log('the screen: ' + best + ' Hz, the game drawn at ' + M.akHz + ' a second');
+            M.akSkipMax = Math.max(1, Math.floor(best / 60 + 0.25));
+            M.akSkip = 0;
           }
+        }
+      }
+      if (M.akScreenHz) {
+        var want = M.ENV.AK_WEB_HALF_OLD === '1' || M.akHalf ? (M.akSkipMax || 1) : 1;
+        if (want !== M.akSkip) {
+          M.akSkip = want, M.akHz = M.akScreenHz / want;
+          console.log('the screen: ' + M.akScreenHz + ' Hz, the game drawn at ' + M.akHz + ' a second');
         }
       }
       M.akPrevT = t;
       if (M.akSkip > 1 && M.akGoT && t - M.akGoT < (M.akSkip - 0.5) * 1000 / M.akScreenHz) { requestAnimationFrame(go); return; }
       M.akGoT = t;
+      M.akRafT = t;
       r();
     };
     requestAnimationFrame(go);
   });
 });
 EM_JS(double, web_hz, (), { return Module.akHz || 0; });
+EM_JS(double, web_screen_hz, (), { return Module.akScreenHz || 0; });
+EM_JS(void, web_set_half, (int h), { Module.akHalf = h ? 1 : 0; });
+EM_JS(double, web_raf_ms, (), { return Module.akRafT || 0; });
+EM_JS(int, web_res_load, (int h), {
+  try { var v = JSON.parse(localStorage.getItem('akmw_res') || 'null'); if (v && Math.abs(v.h - h) <= h * 0.15) return (v.cap | 0) + (v.half ? 256 : 0); } catch (e) {}
+  return 0;
+});
+EM_JS(void, web_res_save, (int cap, int h, int half), { try { localStorage.setItem('akmw_res', JSON.stringify({ cap: cap, h: h, half: half })); } catch (e) {} });
+EM_JS(void, web_trace, (int ran, int live), { (Module.akTrace || (Module.akTrace = [])).push([Module.akRafT || 0, ran, live]); });
+EM_JS(void, web_vibrate, (int ms), { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} });
+EM_JS(int, web_touch_clear, (), { var n = Module.akTouchClear | 0; Module.akTouchClear = 0; return n; });
 EM_JS(void, web_pick_rom, (), { if (Module.akPickRom) Module.akPickRom(); });
 EM_JS(void, web_sync, (), { if (Module.akSync) Module.akSync(); });
 EM_JS(void, web_rom_loaded, (), { if (Module.akRomLoaded) Module.akRomLoaded(); });
+EM_JS(void, web_no_rom, (), { if (Module.akNoRom) Module.akNoRom(); });
+#else
+static double web_raf_ms() { return 0; }
+static double web_screen_hz() { return 0; }
+static void web_set_half(int) {}
+static int web_res_load(int) { return 0; }
+static void web_res_save(int, int, int) {}
 #endif
 
 #ifdef __APPLE__
@@ -187,6 +216,7 @@ static std::string cpu_clock_words() {
 #include "controls.h"
 #include "safe_file.h"
 #include "sound_cushion.h"
+#include "web_sound.h"
 #include "ff_sound.h"
 #include "png.h"
 #include "text.h"
@@ -227,7 +257,8 @@ struct App {
     std::unique_ptr<gfx::Device> dev;
     render::ArtPack art;
     render::ArtPack art_hd;
-    const render::ArtPack* chosen_art() const {
+    const render::ArtPack* chosen_art() const { return ren.art_failed() ? nullptr : picked_art(); }
+    const render::ArtPack* picked_art() const {
         if (set.art == 2 && !art_hd.empty()) return &art_hd;
         if (set.art >= 1 && !art.empty()) return &art;
         if (set.art >= 1 && !art_hd.empty()) return &art_hd;
@@ -369,10 +400,42 @@ struct App {
         at(4, u * 0.35f, ty, u * 1.2f, u * 0.55f);
         at(5, u * 0.35f + u * 1.4f, ty, u * 1.2f, u * 0.55f);
     }
+    SDL_Haptic* phone_haptic = nullptr;
+    bool phone_haptic_tried = false;
+    void phone_vibrate(float strength, int ms) {
+        static const bool old = getenv("AK_VIBRATE_OLD") && atoi(getenv("AK_VIBRATE_OLD")) != 0;
+        if (old || !touch.on || !set.rumble[0] || ms <= 0) return;
+        static const bool log = getenv("AK_VIBRATE_LOG") != nullptr;
+        if (log) SDL_Log("vibrate %.2f %d ms", strength, ms);
+#if defined(__EMSCRIPTEN__)
+        (void)strength;
+        web_vibrate(ms);
+#elif defined(__ANDROID__)
+        if (!phone_haptic_tried) {
+            phone_haptic_tried = true;
+            if (SDL_InitSubSystem(SDL_INIT_HAPTIC)) {
+                int n = 0;
+                if (SDL_HapticID* ids = SDL_GetHaptics(&n)) {
+                    for (int i = 0; i < n && !phone_haptic; i++) {
+                        const char* nm = SDL_GetHapticNameForID(ids[i]);
+                        if (nm && std::string(nm) == "VIBRATOR_SERVICE") phone_haptic = SDL_OpenHaptic(ids[i]);
+                    }
+                    SDL_free(ids);
+                }
+                if (phone_haptic && !SDL_InitHapticRumble(phone_haptic)) SDL_CloseHaptic(phone_haptic), phone_haptic = nullptr;
+            }
+            SDL_Log("phone vibration: %s", phone_haptic ? "the phone's motor" : "none");
+        }
+        if (phone_haptic) SDL_PlayHapticRumble(phone_haptic, std::clamp(strength, 0.05f, 1.0f), uint32_t(ms));
+#else
+        (void)strength;
+#endif
+    }
     void touch_key(int sc, bool down) {
         int& n = touch.held[sc];
         const bool was = n > 0;
         n = std::max(0, n + (down ? 1 : -1));
+        if (down && !was) phone_vibrate(0.3f, 12);
         if (was == (n > 0)) return;
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, e.key.scancode = SDL_Scancode(sc);
@@ -584,11 +647,57 @@ struct App {
         }
     }
     std::atomic<int> audio_short{0};
+#ifdef __EMSCRIPTEN__
+    websound::Out web_out;
+    int web_out_state = 0;
+    void web_sound_step() {
+        if (!web_out_state || !audio) return;
+        const int st = websound::page_state();
+        if (st == web_out_state) return;
+        web_out_state = st;
+        if (st == 2) {
+            web_out.start(audio, sfx_audio);
+            SDL_Log("sound: on its own thread (the page's worklet, %d Hz)", web_out.rate);
+            return;
+        }
+        if (st > 0) return;
+        web_out.stop();
+        web_out_state = 0;
+        const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
+        audio_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+        if (!audio_dev || !SDL_BindAudioStream(audio_dev, audio)) {
+            SDL_Log("sound: %s", SDL_GetError());
+            return;
+        }
+        if (sfx_audio && !SDL_BindAudioStream(audio_dev, sfx_audio)) SDL_Log("menu sounds: %s", SDL_GetError());
+        SDL_ResumeAudioDevice(audio_dev);
+        SDL_Log("sound: the page's worklet didn't start; the browser's older sound, run between the frames");
+    }
+#endif
     double frame_ms = 0;
     int scale_cap = getenv("AK_SCENE_4X_OLD") && atoi(getenv("AK_SCENE_4X_OLD")) != 0 ? 8 : 4;
     int cap_late_runs = 0;
     int cap_miss_runs = 0;
     int scale_cap8 = 8;
+    struct WebRes {
+        int cap = 0;
+        int loops = 0, missed = 0;
+        double busy = 0;
+        double draw = 0;
+        double build = 0;
+        double t0 = 0;
+        float hz = 0;
+        double healthy = 0;
+        double up_wait = 20;
+        bool trying = false;
+        double try_t = 0;
+        double loop_t = 0;
+        double wall = 0;
+        bool half = false;
+        bool trying_full = false;
+        bool loaded = false;
+        int saved = 0;
+    } web_res;
     std::unique_ptr<game::BuildWorker> worker;
     bool worker_want = false;
     render::Frame::Hud worker_hud;
@@ -604,6 +713,7 @@ struct App {
     bool ahead_now() const { return worker_ahead[chosen_art() ? 1 : 0]; }
     std::string pic_key;
     bool shown_new = false;
+    int st_raf_missed = 0;
     int st_missed = 0, st_ran0 = 0, st_ran2 = 0, st_late_pic = 0, st_waited = 0;
     int st_frames = 0;
     bool was_hidden = false;
@@ -624,6 +734,9 @@ struct App {
     double ahead_trial_t = 0;
     bool scale_trial = false, scale_steps_off = false;
     bool scale_trial8 = false, scale_steps_off8 = false;
+    int low_cap = 0, low_n = 0, low_healthy = 0, low_up_need = SpeedSteps::up_need_base(), low_try_prev = 0, low_try_held = 0;
+    unsigned low_hist = 0;
+    bool low_try = false, low_few = false;
     bool fif_auto = false, fif_trial = false, fif_done = false;
     int fif_runs = 0;
     double fif_before = 0;
@@ -869,14 +982,16 @@ struct App {
     bool rec_hold() const {
         return rec.on && worker && ahead_now() && worker_sync == 0 && (sub_ref == rec.frame || (rec_late > 0 && rec.frame % rec_late == 0));
     }
+    void show_built() { ren.set_frame(*game.cur, game.m.own_picture ? game.m.vdp.fb : nullptr, &game.m.vdp.rec); }
     void pump_worker() {
         if (!worker || rec_hold()) return;
         const uint32_t* fb = nullptr;
-        if (const render::Frame* fr = worker->take(&fb)) {
+        const sms::FrameRecord* fr_rec = nullptr;
+        if (const render::Frame* fr = worker->take(&fb, &fr_rec)) {
             shown_new = true;
             pic_span = pic_known ? int32_t(fr->number - pic_number) : 0;
             pic_number = fr->number, pic_known = true;
-            ren.set_frame(*fr, fb);
+            ren.set_frame(*fr, game.m.own_picture ? fb : nullptr, fr_rec);
             if (static FILE* wl = getenv("AK_WING_LOG") ? fopen(getenv("AK_WING_LOG"), "w") : nullptr; wl)
                 render::wing_log_line(wl, rec.frame, 0, *fr, fr->map != nullptr), fflush(wl);
             worker_hud = fr->hud, worker_hud_ok = true;
@@ -1130,7 +1245,9 @@ struct App {
         game.m.watch_ram = sym::v_soundControl;
         std::vector<uint8_t> hits;
         hits.swap(game.m.watch_hits);
-        bool any = false;
+        if (static const bool log = getenv("AK_VIBRATE_LOG") != nullptr; log && !hits.empty())
+            for (uint8_t h : hits) SDL_Log("rumble: sound %02x (touch %d, rumble %d)", h, int(touch.on), int(set.rumble[0]));
+        bool any = touch.on && set.rumble[0];
         for (int i = 0; i < 4; i++) any |= pads[i] && set.rumble[player_of(i)];
         if (!any) return;
         struct R { uint8_t id; float lo, hi; int ms; };
@@ -1159,6 +1276,12 @@ struct App {
         for (int i = 0; i < 4; i++)
             if (pads[i] && set.rumble[player_of(i)])
                 SDL_RumbleGamepad(pads[i], uint16_t(best->lo * 65535), uint16_t(best->hi * 65535), uint32_t(best->ms));
+        const float ph = std::max(best->lo, best->hi);
+#ifdef __EMSCRIPTEN__
+        phone_vibrate(ph, int(float(best->ms) * (0.4f + 0.6f * ph)));
+#else
+        phone_vibrate(ph, best->ms);
+#endif
     }
     void say(const std::string& s) {
         toast = s;
@@ -1291,6 +1414,7 @@ struct App {
         return b;
     }
     bool pk_live = false, pk_kept = false;
+    bool art_gpu_said = false;
     int loop_r = -1, pk_w = 0, pk_h = 0, pk_k = -2, pk_new5 = 0;
     uint32_t pk_num = 0;
     float pk_t = 1;
@@ -1349,6 +1473,13 @@ struct App {
         return r;
     }
     double slew = 0;
+    bool half_now() const {
+        static const bool on = getenv("AK_HALF_BUILD") && atoi(getenv("AK_HALF_BUILD")) == 1;
+        if (!on || !worker || set.smooth == 0) return false;
+        int k = 1;
+        pic_rate(&k);
+        return k == 1;
+    }
     void slew_count(int r) {
         static const bool on = !(getenv("AK_PACE_SLEW_OLD") && atoi(getenv("AK_PACE_SLEW_OLD")) != 0) &&
                                !(getenv("AK_PACE_SLEW") && atoi(getenv("AK_PACE_SLEW")) == 0);
@@ -1740,6 +1871,92 @@ struct App {
         say(game.save_state(state_path(), &err) ? std::string(tr::SAY_STATE_SAVED) : err);
     }
     double restart_t = -1e9;
+    void web_res_step(double t_end) {
+        static const bool old = getenv("AK_WEB_RES_OLD") && atoi(getenv("AK_WEB_RES_OLD")) != 0;
+        static const bool log = getenv("AK_WEB_RES_LOG") != nullptr;
+        WebRes& w = web_res;
+        int wh = 0;
+        SDL_GetWindowSizeInPixels(win, nullptr, &wh);
+        static const bool keep_old = getenv("AK_WEB_RES_KEEP_OLD") && atoi(getenv("AK_WEB_RES_KEEP_OLD")) != 0;
+        if (!w.loaded && !old && !keep_old) {
+            const int v = web_res_load(wh);
+            static const bool half_old = getenv("AK_WEB_RES_HALF_KEEP_OLD") && atoi(getenv("AK_WEB_RES_HALF_KEEP_OLD")) != 0;
+            w.loaded = true, w.cap = v & 255, w.half = half_old && (v & 256) != 0, w.saved = half_old || !(v & 256) ? v : -1;
+            if (w.half) web_set_half(1);
+            if (w.cap > 0 || w.half) SDL_Log("as learnt last time: %s%s", w.cap > 0 ? ("the picture at " + std::to_string(w.cap) + "x at most").c_str() : "",
+                           w.half ? (w.cap > 0 ? ", half the screen's rate" : "half the screen's rate") : "");
+        }
+        if (const int v = w.cap + (w.half ? 256 : 0); v != w.saved && !keep_old) web_res_save(w.cap, wh, w.half ? 1 : 0), w.saved = v;
+        const double rt = web_raf_ms() / 1000.0;
+        const double t = rt > 0 ? rt : double(SDL_GetTicksNS()) / 1e9;
+        const double prev = w.loop_t;
+        w.loop_t = t;
+        const double wall_prev = w.wall;
+        w.wall = double(SDL_GetTicksNS()) / 1e9;
+        if (old || prev <= 0 || wall_prev <= 0 || refresh < 20) return;
+        static const bool focus_old = getenv("AK_WEB_RES_FOCUS_OLD") && atoi(getenv("AK_WEB_RES_FOCUS_OLD")) != 0;
+        const bool away = !focus_old && (unfocused || t - prev >= 0.25 || (w.hz > 0 && w.hz != refresh));
+        w.hz = refresh;
+        if (!pk_live || hidden || fast || away) { w.loops = w.missed = 0, w.busy = w.draw = w.build = 0, w.t0 = t; return; }
+        const double ideal = 1.0 / refresh, dt = t - prev;
+        const int miss = std::clamp(int(std::lround(dt / ideal)) - 1, 0, 8);
+        w.loops++, w.missed += miss, w.busy += std::max(0.0, t_end - wall_prev);
+        if (worker) w.build += worker->last_ms();
+        if (w.t0 <= 0) w.t0 = t;
+        if (t - w.t0 < (w.trying ? 4.0 : 2.0)) return;
+        const double rate = double(w.missed) / double(w.loops + w.missed), busy = w.busy / w.loops / ideal, drawn = w.draw / w.loops / ideal;
+        static const bool build_old = getenv("AK_WEB_RES_BUILD_OLD") && atoi(getenv("AK_WEB_RES_BUILD_OLD")) != 0;
+        const double build_ms = w.build / w.loops;
+        const bool cpu_build = !build_old && build_ms > 0.75 * 1000.0 / 60.0;
+        const bool gpu = (busy < 0.6 || drawn > 0.4) && !cpu_build;
+        const int s = ren.scene_scale_used;
+        if (log) SDL_Log("web res: %d loops, %.1f%% of refreshes missed, the loop's own work %.0f%% of one, builds %.1f ms, scene %dx, cap %d%s", w.loops,
+                         100 * rate, 100 * busy, build_ms, s, w.cap, w.trying ? " (trying)" : "");
+        const bool fast_screen = web_screen_hz() >= 100;
+        if (w.trying && w.trying_full) {
+            w.trying = w.trying_full = false;
+            if (rate > 0.03) {
+                w.half = true, web_set_half(1), w.up_wait = std::min(300.0, w.up_wait * 2);
+                SDL_Log("half the screen's rate again: %.0f%% of its refreshes missed at its full rate; tried again in %.0f s", 100 * rate,
+                        w.up_wait);
+            } else w.up_wait = 20, SDL_Log("the screen's full rate kept");
+            w.healthy = 0;
+        } else if (w.trying) {
+            w.trying = false;
+            if (rate > 0.03 && w.cap > 1 && !cpu_build) {
+                w.cap--, w.up_wait = std::min(300.0, w.up_wait * 2);
+                SDL_Log("picture back to %dx: %.0f%% of the screen's refreshes missed at %dx; tried again in %.0f s", w.cap, 100 * rate,
+                        w.cap + 1, w.up_wait);
+            } else w.up_wait = 20, SDL_Log("picture at %dx kept", s);
+            w.healthy = 0;
+        } else if (rate > 0.08 && gpu && fast_screen && !w.half) {
+            w.half = true, web_set_half(1), w.healthy = 0;
+            SDL_Log("half the screen's rate: %.0f%% of its refreshes missed (the loop's own work %.0f%% of a refresh, %.0f%% drawing: "
+                    "the GPU short)", 100 * rate, 100 * busy, 100 * drawn);
+        } else if (rate > 0.08 && gpu && s > 1) {
+            w.cap = s - 1, w.healthy = 0;
+            SDL_Log("picture at %dx: %.0f%% of the screen's refreshes missed at %dx (the loop's own work %.0f%% of a refresh, %.0f%% "
+                    "drawing: the GPU short)", w.cap, 100 * rate, s, 100 * busy, 100 * drawn);
+        } else if ((w.cap > 0 || w.half) && rate < 0.01) {
+            w.healthy += t - w.t0;
+            if (w.healthy >= w.up_wait) {
+                static const bool top_old = getenv("AK_WEB_RES_TOP_OLD") && atoi(getenv("AK_WEB_RES_TOP_OLD")) != 0;
+                const int top = chosen_art() ? scale_cap : scale_cap8;
+                if (w.cap > 0 && !top_old && (w.cap >= top || s < w.cap)) w.cap = 0, SDL_Log("picture at its full size (%dx) kept", s);
+                if (w.cap > 0) {
+                    w.cap++, w.trying = true, w.healthy = 0;
+                    if (w.cap > 8) w.cap = 0;
+                    SDL_Log("picture at %dx tried again", w.cap);
+                } else if (!w.half) {
+                    w.healthy = 0;
+                } else {
+                    w.half = false, web_set_half(0), w.trying = w.trying_full = true, w.healthy = 0;
+                    SDL_Log("the screen's full rate tried again");
+                }
+            }
+        } else if (rate >= 0.01) w.healthy = 0;
+        w.loops = w.missed = 0, w.busy = w.draw = w.build = 0, w.t0 = t;
+    }
     void scale_trial_restart(const char* why) {
         static const bool old = getenv("AK_TRIAL_RESTART_OLD") && atoi(getenv("AK_TRIAL_RESTART_OLD")) != 0;
         if (old || (!scale_trial && !speed_steps[0].up_try && !speed_steps[1].up_try)) return;
@@ -2525,7 +2742,7 @@ struct App {
             game.frame(0, 0, false);
             after_frame(0);
             m.audio.clear();
-            ren.set_frame(*game.cur, m.vdp.fb);
+            show_built();
         }
         if (heard) {
             std::copy(snd.begin(), snd.end(), m.ram + a0);
@@ -2585,6 +2802,15 @@ struct App {
             link_vsyncs = link_seen >= 0 ? lc - link_seen : -1, link_seen = lc, link_phase = macdiag::link_phase_ms();
         }
         double dt = double(now - last) / double(SDL_GetPerformanceFrequency());
+#ifdef __EMSCRIPTEN__
+        {
+            static const bool raf_old = getenv("AK_WEB_RAF_DT_OLD") && atoi(getenv("AK_WEB_RAF_DT_OLD")) != 0;
+            static double raf_last = 0;
+            const double rt = web_raf_ms();
+            if (!raf_old && !rec.on && rt > 0 && raf_last > 0 && rt > raf_last && rt - raf_last < 1000) dt = (rt - raf_last) / 1000.0;
+            raf_last = rt;
+        }
+#endif
         if (rec.on) dt = (rec_miss > 0 && rec.frame % rec_miss == rec_miss - 1 ? 2.0 : 1.0) / rec.hz;
         if (rec.on && rec_jolt > 0 && rec.frame > 0 && rec.frame % rec_jolt == rec_jolt - 1) dt = rec_jolt_a / 1000.0;
         if (rec.on && rec_jolt > 0 && rec.frame > 0 && rec.frame % rec_jolt == 0) dt = rec_jolt_b / 1000.0;
@@ -2602,14 +2828,14 @@ struct App {
             snd.on_pause();
             if (loaded && game.settle_title_logo()) {
                 if (worker) worker_want = true, pump_worker();
-                else ren.set_frame(*game.cur, game.m.vdp.fb);
+                else show_built();
             }
             if (loaded && reset_fx == 0 && look_key() != built_key) {
                 built_key = look_key();
                 picture_options();
                 game.picture_words();
                 if (worker) worker_want = true, pump_worker();
-                else game.build_picture(), ren.set_frame(*game.cur, game.m.vdp.fb);
+                else game.build_picture(), show_built();
             }
             input_held = true, held_block = false;
             clear_taps();
@@ -2628,7 +2854,7 @@ struct App {
         const double step = frame_step(&slack);
         acc += fast ? dt * ffsound::kSpeed : dt;
         const int lock_n = fast || hidden ? 0 : locked_n();
-        const int cap = fast ? 8 : hidden ? 15 : 4;
+        const int cap = fast ? 8 : hidden || (low_cap > 0 && low_few) ? 15 : 4;
         int due = 0;
         if (lock_n) {
             const int r = queue_count(count_refreshes(dt), dt);
@@ -2717,9 +2943,11 @@ struct App {
         }
         if (acc >= step) acc = std::fmod(acc, step);
         last_ran = ran, last_dt = dt, last_due = due;
-        if (ran && worker) worker_want = true, pump_worker();
-        else if (ran) {
-            ren.set_frame(*game.cur, game.m.vdp.fb), start_cover = false;
+        if (ran && worker) {
+            if (!half_now() || (game.m.vdp.rec.frame & 1) == 0) worker_want = true;
+            pump_worker();
+        } else if (ran) {
+            show_built(), start_cover = false;
             pic_span = pic_known ? int32_t(game.cur->number - pic_number) : 0;
             pic_number = game.cur->number, pic_known = true;
         }
@@ -2881,7 +3109,7 @@ struct App {
         v.aspect = view_aspect(w, h);
         const double step = frame_step();
         const int lock_n = fast ? 0 : locked_n();
-        v.t = !smooth_on() ? 1.0f
+        v.t = !(smooth_on() || half_now()) ? 1.0f
               : lock_n     ? std::min(1.0f, float(ref_phase + 1) / float(lock_n))
                            : float(std::clamp(acc / step, 0.0, 1.0));
         static const int t_old = getenv("AK_T_OLD") ? atoi(getenv("AK_T_OLD")) : 0;
@@ -2891,12 +3119,13 @@ struct App {
                 const double one = lock_n ? 1.0 / lock_n : std::min(1.0, 1.0 / (std::max(1.0f, refresh) * step));
                 v.t = float(std::clamp(double(v.t) - (ahead_now() ? one : 0.0) + double(behind), 0.0, 1.0));
             }
-        } else if (smooth_on() && pic_known && !fast && !t_old) {
+        } else if ((smooth_on() || half_now()) && pic_known && !fast && !t_old) {
             const int32_t behind = int32_t(game.m.vdp.rec.frame - pic_number);
             const double one = lock_n ? 1.0 / lock_n : std::min(1.0, 1.0 / (std::max(1.0f, refresh) * step));
             const double later = worker && ahead_now() ? one : 0.0;
             if (pic_span >= 1 && pic_span <= 8 && behind >= 0 && behind <= 8) {
                 double lag = 1.0 - double(v.t) + later - double(behind);
+                if (half_now()) lag += 1.0;
                 if (slew > 0) lag = std::max(lag, std::min(lag + slew / (std::max(1.0f, refresh) * step), double(pic_span)));
                 v.t = float(std::clamp(1.0 - lag / pic_span, 0.0, 1.0 + 0.5 / pic_span));
             } else {
@@ -2909,6 +3138,8 @@ struct App {
         v.fx = render::Fx3d(set.fx);
         if (const render::ArtPack* ca = chosen_art()) v.scale = render::scene_scale(h, scale_cap, ca->scale());
         else if (scale_cap8 < 8) v.scale = scale_cap8;
+        if (web_res.cap > 0) v.scale = std::min(v.scale > 0 ? v.scale : 8, web_res.cap);
+        if (low_cap > 0) v.scale = std::min(v.scale > 0 ? v.scale : 8, low_cap);
         v.strength = 0.5f;
         v.integer_scale = set.integer_scale != 0;
         v.snap = art_pending != 0;
@@ -3047,6 +3278,13 @@ struct App {
             wait_ms += (SDL_GetPerformanceCounter() - s0) * 1000.0 / double(SDL_GetPerformanceFrequency());
         }
         if (rec.on && rec_jolt > 0) wait_ms = rec.frame % rec_jolt == rec_jolt - 2 ? 0.0 : 800.0 / rec.hz;
+        static const double gpu_ns_px = getenv("AK_TEST_GPU_NS_PX") ? atof(getenv("AK_TEST_GPU_NS_PX")) : 0.0;
+        static const double gpu_ns_s = getenv("AK_TEST_GPU_NS_PX") && strchr(getenv("AK_TEST_GPU_NS_PX"), ':')
+                                           ? atof(strchr(getenv("AK_TEST_GPU_NS_PX"), ':') + 1) : 0.0;
+        if (gpu_ns_px > 0 && !hidden && pic && (gpu_ns_s <= 0 || double(SDL_GetTicks()) / 1000.0 < gpu_ns_s)) {
+            const uint64_t ns = uint64_t(gpu_ns_px * double(ren.scene_w) * double(ren.scene_h));
+            SDL_DelayPrecise(ns), wait_ms += double(ns) / 1e6;
+        }
         static const double cap_fps0 = getenv("AK_TEST_FPS_CAP") ? atof(getenv("AK_TEST_FPS_CAP")) : 0.0;
         const double cap_fps = test_unf_cap > 0 ? test_unf_cap : cap_fps0;
         if (cap_fps > 0 && !hidden) {
@@ -3322,6 +3560,8 @@ int main(int argc, char** argv) {
 #endif
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 #ifdef __EMSCRIPTEN__
+        if (!(getenv("AK_WEB_CANVAS_OLD") && atoi(getenv("AK_WEB_CANVAS_OLD")) != 0))
+            SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0), SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0), SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
         constexpr SDL_WindowFlags kPage = SDL_WINDOW_FILL_DOCUMENT;
 #else
         constexpr SDL_WindowFlags kPage = 0;
@@ -3356,6 +3596,9 @@ int main(int argc, char** argv) {
         macdiag::display_info(a.win, "at the start");
         if (getenv("AK_PACE_LOG") && !macdiag::link_start(a.win)) SDL_Log("display link: none (not a Mac, or not found)");
     }
+#ifdef __EMSCRIPTEN__
+    render::Renderer::pass_timer_allowed = true;
+#endif
     if (SDL_GetNumLogicalCPUCores() >= 2 && !getenv("AK_ONE_CORE")) {
         a.worker = std::make_unique<game::BuildWorker>();
         SDL_Log("pictures built on a second core");
@@ -3396,6 +3639,23 @@ int main(int argc, char** argv) {
 
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
+#ifdef __EMSCRIPTEN__
+    const bool web_audio_old = getenv("AK_WEB_AUDIO_OLD") && atoi(getenv("AK_WEB_AUDIO_OLD")) != 0;
+    if (const int rate = web_audio_old ? 0 : a.web_out.open(); rate > 0) {
+        const SDL_AudioSpec out{SDL_AUDIO_F32, 2, rate};
+        a.audio = SDL_CreateAudioStream(&spec, &out);
+        if (a.audio && !SDL_SetAudioStreamGetCallback(a.audio, App::on_audio_short, &a)) {
+            SDL_Log("sound: %s", SDL_GetError());
+            SDL_DestroyAudioStream(a.audio), a.audio = nullptr;
+        }
+        if (a.audio) {
+            SDL_SetAudioStreamGain(a.audio, a.set.volume / 100.0f);
+            if ((a.sfx_audio = SDL_CreateAudioStream(&spec, &out))) SDL_SetAudioStreamGain(a.sfx_audio, a.set.volume / 100.0f);
+            a.web_out_state = 1;
+        }
+    }
+    if (!a.web_out_state) {
+#endif
     a.audio_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
     if (a.audio_dev) a.audio = SDL_CreateAudioStream(&spec, &spec);
     if (a.audio && (!SDL_SetAudioStreamGetCallback(a.audio, App::on_audio_short, &a) || !SDL_BindAudioStream(a.audio_dev, a.audio))) {
@@ -3411,6 +3671,9 @@ int main(int argc, char** argv) {
             else SDL_Log("menu sounds: %s", SDL_GetError()), SDL_DestroyAudioStream(a.sfx_audio), a.sfx_audio = nullptr;
         }
     }
+#ifdef __EMSCRIPTEN__
+    }
+#endif
 
     if (const char* r = getenv("AK_RECORD")) a.rec.on = true, a.rec.path = r;
     if (const char* q = getenv("AK_SHOT_SEQ")) {
@@ -3496,11 +3759,21 @@ int main(int argc, char** argv) {
             break;
         }
     }
+#ifdef __EMSCRIPTEN__
+    if (!a.loaded) web_no_rom();
+#endif
 
     a.last = SDL_GetPerformanceCounter();
     while (a.running) {
 #ifdef __EMSCRIPTEN__
+        const double web_t_end = double(SDL_GetTicksNS()) / 1e9;
         web_next_frame();
+        a.web_sound_step();
+        a.web_res_step(web_t_end);
+        if (web_touch_clear() && !a.touch.fingers.empty()) {
+            for (auto& [f, ks] : a.touch.fingers) for (int k : ks) a.touch_key(k, false);
+            a.touch.fingers.clear(), a.touch.any = false;
+        }
         if (const float hz = float(web_hz()); hz >= 30 && std::fabs(hz - a.refresh) > 0.5f) {
             a.refresh = hz, a.scale_trial_restart("the screen's rate changed");
             a.pq_reset(), a.pq_runs = 0;
@@ -3708,8 +3981,20 @@ int main(int argc, char** argv) {
             }
         }
 #endif
+        {
+            const bool want = a.loaded && a.ren.art_failed() && a.picked_art() != nullptr;
+            if (want && !a.art_gpu_said) a.say(tr::fill(tr::SAY_ART_GPU, {}));
+            a.art_gpu_said = want;
+        }
+        {
+            static const bool fb_live_old = getenv("AK_FB_LIVE_OLD") && atoi(getenv("AK_FB_LIVE_OLD")) != 0;
+            a.game.m.own_picture = fb_live_old;
+        }
         if (!a.pack_making && !a.shaders_wait()) a.run_frames(), a.rumble_step();
         else a.pk_live = false;
+#ifdef __EMSCRIPTEN__
+        if (static const bool trace = getenv("AK_WEB_TRACE") != nullptr; trace) web_trace(a.last_ran, a.pk_live ? 1 : 0);
+#endif
         a.pump_worker();
         const uint64_t tw0 = SDL_GetPerformanceCounter();
         if (a.worker && a.ahead_now() && was_pending && !a.shown_new && a.worker->busy()) {
@@ -3747,12 +4032,22 @@ int main(int argc, char** argv) {
         {
             const double f = double(SDL_GetPerformanceFrequency());
             const double game_ms = (t1 - t0) * 1000.0 / f, draw_ms = (t2 - t1) * 1000.0 / f;
+            a.web_res.draw += draw_ms / 1000.0;
             static int told = 0;
             const double events_ms = (t0 - te) * 1000.0 / f;
             a.pace_end(events_ms, game_ms, waited_ms, draw_ms);
             {
                 static uint64_t last_t2 = 0;
                 if (last_t2 && a.loaded && !a.active_menu() && (t2 - last_t2) * 1000.0 / f > 1500.0 / std::max(30.0, double(a.refresh))) a.st_missed++;
+#ifdef __EMSCRIPTEN__
+                {
+                    static double last_raf = 0;
+                    const double rt = web_raf_ms(), hz = web_hz() > 0 ? web_hz() : std::max(30.0, double(a.refresh));
+                    if (last_raf > 0 && rt > last_raf && a.loaded && !a.active_menu() && !a.hidden && rt - last_raf < 100 &&
+                        rt - last_raf > 1500.0 / hz) a.st_raf_missed++;
+                    last_raf = rt;
+                }
+#endif
                 if (last_t2 && a.loaded && !a.active_menu() && !a.hidden && !a.pack_making && a.set.vsync && a.refresh >= 50 &&
                     !a.clock_pace && (t2 - last_t2) * 1.0 / f < 0.1) {
                     const double dt = (t2 - last_t2) * 1.0 / f, hz = double(a.refresh);
@@ -3879,8 +4174,17 @@ int main(int argc, char** argv) {
                             a.p_span > 0 ? 100.0 * a.p_frames / (game::kFrameRate * a.p_span) : 0.0, cpu_clock_words().c_str());
                     a.probe_five();
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#ifdef __EMSCRIPTEN__
+                    SDL_Log("the browser's refreshes: %d missed (its own frame times; the stutters' \"skipped\" also counts the loop's own jitter)", a.st_raf_missed);
+#endif
                     if (a.audio) SDL_Log("sound: %d ms queued (the cushion's target %d ms)", SDL_GetAudioStreamQueued(a.audio) / 4 * 1000 / cushion::kRate,
                                          int(a.snd.target * 1000 / cushion::kRate));
+#ifdef __EMSCRIPTEN__
+                    if (a.web_out.running())
+                        SDL_Log("sound's own thread: %.1f ms kept ahead of the worklet, found empty %d times, the browser's own delay %.0f ms%s",
+                                a.web_out.target * 1000.0 / a.web_out.rate, a.web_out.dry.exchange(0), websound::page_delay_ms(),
+                                websound::page_running() ? "" : " (the page's sound not started: no touch or key yet)");
+#endif
 #endif
                     if (const double hz = macdiag::link_actual_hz(); hz > 0)
                         SDL_Log("display link: the screen measured at %.3f Hz (nominal %.3f, SDL says %.2f)", hz, macdiag::link_nominal_hz(),
@@ -4176,6 +4480,57 @@ int main(int argc, char** argv) {
                     };
                     if (!step8_old) speed_rule(0, a.scale_cap8, !art, steps8);
                     if (!speed16_old) speed_rule(1, a.scale_cap, art != nullptr, steps);
+                    static const bool low_old = getenv("AK_LOW_STEP_OLD") && atoi(getenv("AK_LOW_STEP_OLD")) != 0;
+                    if (!low_old) {
+                        const App::SpeedSteps& lss = a.speed_steps[art ? 1 : 0];
+                        const int sc = a.ren.scene_scale_used;
+                        const bool can = !a.set.integer_scale && !a.scale_trial && !a.scale_recheck && !lss.up_try && a.probe_i < 0 &&
+                                         !fif_busy && !a.fif_trial && a.fif_runs == 0;
+                        const double wait_avg = nf > 0 ? sum_w / nf : 0.0;
+                        const bool gpu_wait = wait_avg > 2000.0 / 60.0;
+                        const char* name = art ? "16-bit" : "original";
+                        if (play_judged) a.low_few = a.low_cap > 0 && pps < 18.0;
+                        if (!play_judged || !can) {
+                            a.low_hist = 0, a.low_n = 0;
+                        } else if (a.low_try) {
+                            if (gpu_wait && (pps < 15.0 || (slow && speed < 0.6))) {
+                                a.low_up_need = std::min(a.low_up_need * 2, std::max(144, App::SpeedSteps::up_need_base()));
+                                SDL_Log("%s picture back to %dx at most: at %dx again the game at %.0f%% of its speed, %.1f pictures a "
+                                        "second, %.0f ms a picture waited for; tried again after %d stretches of 5 s with the game whole",
+                                        name, a.low_try_prev, sc, 100 * speed, pps, wait_avg, a.low_up_need);
+                                a.low_cap = a.low_try_prev, a.low_try = false, a.low_healthy = 0, a.low_few = true;
+                                scale_changed();
+                            } else if (++a.low_try_held >= 2) {
+                                a.low_try = false, a.low_healthy = 0, a.low_up_need = App::SpeedSteps::up_need_base();
+                                if (a.low_cap > 0) SDL_Log("%s picture kept at %dx at most again", name, a.low_cap);
+                                else SDL_Log("%s picture at its own size again (%dx): the very slow GPU's step undone", name, sc);
+                            }
+                        } else {
+                            const bool very = gpu_wait && sc <= 3 && ((slow && speed < 0.6) || (a.low_cap > 0 && pps < 15.0));
+                            a.low_hist = ((a.low_hist << 1) | (very ? 1u : 0u)) & 31u, a.low_n = std::min(5, a.low_n + 1);
+                            int very_n = 0;
+                            for (int b = 0; b < a.low_n; b++) very_n += (a.low_hist >> b) & 1;
+                            if (sc > 1 && a.low_n >= 5 && very_n >= 4 && (a.low_hist & 1u)) {
+                                a.low_cap = sc - 1, a.low_hist = 0, a.low_n = 0, a.low_healthy = 0, a.low_few = true;
+                                SDL_Log("%s picture drawn at %dx at most from now: the game at %.0f%% of its speed, %.1f pictures a "
+                                        "second at %dx, %.0f ms a picture waited for, %d of the last 5 judged stretches (a GPU far too "
+                                        "slow for it); %dx tried again after %d stretches of 5 s with the game whole",
+                                        name, a.low_cap, 100 * speed, pps, sc, wait_avg, very_n, sc, a.low_up_need);
+                                scale_changed();
+                            } else if (a.low_cap > 0) {
+                                a.low_healthy = whole ? a.low_healthy + 1 : 0;
+                                if (a.low_healthy >= a.low_up_need) {
+                                    a.low_try_prev = a.low_cap, a.low_try = true, a.low_try_held = 0, a.low_healthy = 0;
+                                    a.low_hist = 0, a.low_n = 0;
+                                    a.low_cap = a.low_cap + 1 >= 3 ? 0 : a.low_cap + 1;
+                                    SDL_Log("%s picture tried at %s again (the game whole for %d stretches of 5 s at %dx)", name,
+                                            a.low_cap ? (std::to_string(a.low_cap) + "x at most").c_str() : "its own size",
+                                            a.low_up_need, a.low_try_prev);
+                                    scale_changed();
+                                }
+                            }
+                        }
+                    }
                     if ((a.scale_cap < cap_before && !scale_trial_old && !back_down[1]) ||
                         (a.scale_cap8 < cap8_before && !scale_trial_old && !back_down[0]))
                         a.trial_t = double(SDL_GetTicks()) / 1000.0;
@@ -4198,7 +4553,13 @@ int main(int argc, char** argv) {
                         else snprintf(game_s, sizeof game_s, "no play counted (%d pictures shown)", nf);
                         int slow_n = 0;
                         for (int b = 0; b < ss.n; b++) slow_n += (ss.hist >> b) & 1;
-                        if ((art && speed16_old) || (!art && step8_old)) snprintf(steps_s, sizeof steps_s, "the old rules");
+                        if (a.low_try)
+                            snprintf(steps_s, sizeof steps_s, "a very slow GPU's step: the scale above %dx tried again (%d of 2 stretches)",
+                                     a.low_try_prev, a.low_try_held);
+                        else if (a.low_cap > 0)
+                            snprintf(steps_s, sizeof steps_s, "to %dx for a very slow GPU; the scale above tried again after %d of %d "
+                                     "stretches with the game whole", a.low_cap, a.low_healthy, a.low_up_need);
+                        else if ((art && speed16_old) || (!art && step8_old)) snprintf(steps_s, sizeof steps_s, "the old rules");
                         else if (trial_here && a.scale_recheck)
                             snprintf(steps_s, sizeof steps_s, "%dx helped; the scale before, %dx, re-checked before it's kept", a.scale_recheck_small, cap);
                         else if (trial_here) snprintf(steps_s, sizeof steps_s, "trying %dx (it was %dx)", cap, a.scale_trial_prev);
@@ -4222,7 +4583,7 @@ int main(int argc, char** argv) {
                                 a.p_span <= 0 ? "" : slow ? " (slow)" : whole ? " (the game whole)" : " (not slow)", steps_s);
                     }
                     a.p_unshown = false;
-                    a.st_missed = a.st_ran0 = a.st_ran2 = a.st_late_pic = a.st_waited = a.st_frames = 0;
+                    a.st_raf_missed = a.st_missed = a.st_ran0 = a.st_ran2 = a.st_late_pic = a.st_waited = a.st_frames = 0;
                     a.pk_new5 = 0;
                     a.st_span = 0, a.st_pics = 0;
                     a.frame_ms = 0, a.skipped_builds = 0;
@@ -4277,6 +4638,9 @@ int main(int argc, char** argv) {
     a.save_settings();
     a.ren.shutdown();
     a.dev.reset();
+#ifdef __EMSCRIPTEN__
+    a.web_out.stop();
+#endif
     if (a.sfx_audio) SDL_DestroyAudioStream(a.sfx_audio);
     if (a.audio) SDL_DestroyAudioStream(a.audio);
     if (a.audio_dev) SDL_CloseAudioDevice(a.audio_dev);

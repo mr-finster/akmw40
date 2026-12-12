@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "frame.h"
@@ -86,7 +87,7 @@ class Renderer {
 public:
     bool init(gfx::Device* dev, std::string* err);
     void shutdown();
-    void set_frame(const Frame& f, const uint32_t* original);
+    void set_frame(const Frame& f, const uint32_t* original, const sms::FrameRecord* rec = nullptr);
     bool set_shader(int index, std::string* err);
     std::vector<ShaderParam>& params() { return params_; }
     void draw(gfx::Texture* target, const View& v, uint32_t frame_count);
@@ -178,6 +179,8 @@ private:
     void upload_changed(gfx::Texture* t, const uint32_t* px, int w, int h, std::vector<uint32_t>& sent);
     std::vector<uint32_t> orig_px_;
     bool orig_dirty_ = false;
+    std::unique_ptr<sms::FrameRecord> orig_rec_;
+    bool orig_from_rec_ = false;
     void use_original();
     static bool upload_old();
     std::vector<ShaderParam> params_;

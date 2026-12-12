@@ -65,11 +65,12 @@ public:
         }
         cv_.notify_all();
     }
-    const render::Frame* take(const uint32_t** original) {
+    const render::Frame* take(const uint32_t** original, const sms::FrameRecord** rec = nullptr) {
         std::lock_guard<std::mutex> lk(mu_);
         if (!ready_) return nullptr;
         ready_ = false;
         if (original) *original = fb_.data();
+        if (rec) *rec = rec_.get();
         return cur_.get();
     }
     int took(double* avg, double* worst) {
@@ -156,7 +157,8 @@ private:
         const render::Frame::Hud& g = j.hud;
         static_cast<render::Frame::HudGame&>(h) = g;
         h.time = h.lives_on ? j.time : std::string();
-        std::copy(j.m.vdp.fb, j.m.vdp.fb + sms::kWidth * sms::kHeight, fb_.begin());
+        if (j.m.own_picture) std::copy(j.m.vdp.fb, j.m.vdp.fb + sms::kWidth * sms::kHeight, fb_.begin());
+        *rec_ = j.m.vdp.rec;
         msgtext::set_shown_override(nullptr);
         endtext::set_shown_override(nullptr);
     }
@@ -171,6 +173,7 @@ private:
     render::Builder builder_;
     std::unique_ptr<render::Frame> cur_, prev_;
     std::vector<uint32_t> fb_;
+    std::unique_ptr<sms::FrameRecord> rec_ = std::make_unique<sms::FrameRecord>();
     const render::ArtPack* last_art_ = nullptr;
     bool last_wide_ = true;
     uint32_t wide_gen_ = 0, builder_gen_ = 0, frames_gen_ = 0;

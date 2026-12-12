@@ -1,4 +1,5 @@
 #include "build.h"
+#include "skies.h"
 #include "../host/msgtext.h"
 #include "../host/endtext.h"
 #include "glyphs.h"
@@ -109,6 +110,15 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     f.boom = false;
     const sms::FrameRecord& rec = m.vdp.rec;
     const uint8_t* vram = rec.vram;
+    const uint32_t* own_fb = m.own_picture ? m.vdp.fb : nullptr;
+    auto console_fb = [&]() -> const uint32_t* {
+        if (!own_fb) {
+            own_fb_.resize(size_t(sms::kWidth) * sms::kHeight);
+            sms::draw_recorded(rec, own_fb_.data());
+            own_fb = own_fb_.data();
+        }
+        return own_fb;
+    };
     if (static const bool old_way = getenv("AK_REWIND_WINGS_OLD") != nullptr; step_any_ && int32_t(rec.frame - step_frame_) < 0 && !old_way)
         learned_recall(rec.frame);
     {
@@ -352,9 +362,10 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         if (title_state && title_run_ < 3) f.display_on = false, title_hold = true;
         if (art && !title_state && title_out_ >= 1 && title_out_ <= 3) f.display_on = false, title_hold = true;
         if (art && st_raw == 0x08 && (m.ram[0xd800 & 0x1fff] & 1)) {
-            const uint32_t c0 = m.vdp.fb[0];
+            const uint32_t* const cfb = console_fb();
+            const uint32_t c0 = cfb[0];
             int same = 0;
-            for (int i = 0; i < sms::kWidth * sms::kHeight; i += 7) same += m.vdp.fb[i] == c0;
+            for (int i = 0; i < sms::kWidth * sms::kHeight; i += 7) same += cfb[i] == c0;
             if ((c0 & 0xffffff) != 0 && same * 7 * 10 >= sms::kWidth * sms::kHeight * 9) f.display_on = false, title_hold = true;
         }
     }
@@ -378,26 +389,45 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     int dom = 0;
     for (int i = 1; i < 32; i++)
         if (count[i] > count[dom]) dom = i;
-    if (opt.art && !opt.art->empty()) {
+    static const bool sky8_old = getenv("AK_SKY8_OLD") && atoi(getenv("AK_SKY8_OLD")) != 0;
+    const bool art_on = opt.art && !opt.art->empty();
+    const bool sky8 = !art_on && !sky8_old;
+    auto sky_is = [&](uint8_t c, int lv, bool* own) -> bool {
+        if (art_on) {
+            const ArtPack::Backdrop* b = opt.art->backdrop(c, lv);
+            if (own) *own = b && b->level == lv;
+            return b != nullptr;
+        }
+        if (!sky8) {
+            if (own) *own = false;
+            return false;
+        }
+        return sky_colour(c, lv, own);
+    };
+    if (art_on || sky8) {
         const int lv = m.ram[sym::v_level & 0x1fff];
         int best = -1;
+        bool best_own = false;
         for (int i = 0; i < 32; i++) {
-            const ArtPack::Backdrop* b = opt.art->backdrop(l0.cram[i], lv);
-            if (!b || count[i] * 8 < count[dom]) continue;
+            bool own = false;
+            if (!sky_is(l0.cram[i], lv, &own) || count[i] * 8 < count[dom]) continue;
             if ((l0.cram[i] & 63) == 0x2F && (m.ram[sym::v_gameState & 0x1fff] & 0x0f) > 1) continue;
-            const bool own = b->level == lv;
-            if (best < 0 || (own && opt.art->backdrop(l0.cram[best], lv)->level != lv) ||
-                (own == (opt.art->backdrop(l0.cram[best], lv)->level == lv) && count[i] > count[best]))
-                best = i;
+            if (best < 0 || (own && !best_own) || (own == best_own && count[i] > count[best])) best = i, best_own = own;
         }
         if (best >= 0) dom = best;
-        if (lv == 16 && (l0.cram[dom] & 63) != 0x20)
-            for (int i = 0; i < 32; i++)
-                if ((l0.cram[i] & 63) == 0x20 && count[i] > 0) { dom = i; break; }
-    } else if (m.ram[sym::v_level & 0x1fff] == 16 && (l0.cram[dom] & 63) != 0x20 && !getenv("AK_JC_NIGHT8_OLD")) {
+    }
+    static const bool cragg_sky8_old = getenv("AK_CRAGG_SKY8_OLD") && atoi(getenv("AK_CRAGG_SKY8_OLD")) != 0;
+    if (sky8 && !cragg_sky8_old && m.ram[sym::v_level & 0x1fff] == 17 && (l0.cram[dom] & 63) == 0x38)
+        for (int i = 0; i < 32; i++)
+            if ((l0.cram[i] & 63) == 0x30 && count[i] > 0) { dom = i; break; }
+    if (m.ram[sym::v_level & 0x1fff] == 16 && (l0.cram[dom] & 63) != 0x20 && (art_on || !getenv("AK_JC_NIGHT8_OLD")))
         for (int i = 0; i < 32; i++)
             if ((l0.cram[i] & 63) == 0x20 && count[i] > 0) { dom = i; break; }
-    }
+    static const bool jc_wall_old = getenv("AK_JC_WALL_OLD") && atoi(getenv("AK_JC_WALL_OLD")) != 0;
+    if (!jc_wall_old && (art_on || sky8) && m.ram[sym::v_level & 0x1fff] == 16 && (l0.cram[dom] & 63) == 0x01 &&
+        (m.ram[sym::v_gameState & 0x1fff] & 0x0f) == 10)
+        for (int i = 0; i < 16; i++)
+            if ((l0.cram[i] & 63) == 0x20) { dom = i; break; }
     {
         const int st_d = m.ram[sym::v_gameState & 0x1fff] & 0x0f;
         const bool after_box = st_d == 10 && box_closed_ < 4;
@@ -617,6 +647,9 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     }
     int water_top[32];
     for (int i = 0; i < 32; i++) water_top[i] = 1 << 20;
+    static const bool water8_old = getenv("AK_WATER8_OLD") && atoi(getenv("AK_WATER8_OLD")) != 0;
+    const bool water8_scan = !art && sky8 && !water8_old && level_now == 17;
+    int water8_top = 1 << 20;
     for (int y = sms::kHeight - 1; y >= 0; y -= 2) {
         const sms::LineState& ls = rec.line[y];
         const uint16_t nt = (ls.reg[2] & 0x0e) << 10;
@@ -640,6 +673,14 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                 if ((l0.cram[i] & 63) == 0x38) n++, li = i;
             }
             if (n >= 10) water_top[li] = y + wide.cam_y;
+        }
+        if (water8_scan && wide.locked) {
+            int n = 0;
+            for (int c = 0; c < 32; c++) {
+                const uint16_t e = vram[nt + row / 8 * 64 + c * 2] | (vram[nt + row / 8 * 64 + c * 2 + 1] << 8);
+                if ((l0.cram[tpv(e, 3, row & 7) | ((e & 0x800) ? 16 : 0)] & 63) == 0x38) n++;
+            }
+            if (n >= 10) water8_top = y + wide.cam_y;
         }
     }
     if (art)
@@ -682,11 +723,20 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         water_fill = art->backdrop(0x38, m.ram[sym::v_level & 0x1fff]);
         if (water_fill && water_fill->layers.empty()) water_fill = nullptr;
     }
+    int water8_y = 1 << 20;
+    if (water8_scan && water8_top < 1 << 20 && f.display_on && wide.locked && wide.map) water8_y = (water8_top & ~7) - wide.cam_y;
+    static const bool water8_line_old = getenv("AK_WATER8_LINE_OLD") && atoi(getenv("AK_WATER8_LINE_OLD")) != 0;
+    if (water8_line_old && water8_scan && f.display_on && wide.locked && wide.map) {
+        water8_y = 1 << 20;
+        for (int i = 0; i < 32; i++)
+            if ((l0.cram[i] & 63) == 0x38 && water_top[i] < 1 << 20) water8_y = std::min(water8_y, (water_top[i] & ~7) - wide.cam_y);
+    }
+    const int water_line = water_fill ? f.water_y : water8_y;
     int water_tile = -1;
     int water_block[4] = {-1, -1, -1, -1};
-    if (water_fill) {
+    if (water_fill || water8_y < 1 << 20) {
         std::unordered_map<int, int> n;
-        for (int y = std::max(0, f.water_y + 12); y < sms::kHeight; y += 8) {
+        for (int y = std::max(0, water_line + 12); y < sms::kHeight; y += 8) {
             const sms::LineState& ls = rec.line[y];
             const uint16_t nt = (ls.reg[2] & 0x0e) << 10;
             int row = y + ls.vscroll;
@@ -713,7 +763,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                         lake += (l0.cram[tpv(uint16_t(e), px, py) | ((e & 0x800) ? 16 : 0)] & 63) == 0x38;
                 return lake >= 48;
             };
-            const int r0 = (wide.cam_y + std::max(0, f.water_y + 16)) >> 3, c0 = wide.cam_x >> 3;
+            const int r0 = (wide.cam_y + std::max(0, water_line + 16)) >> 3, c0 = wide.cam_x >> 3;
             for (int r = r0 & ~1; r + 1 < wide.map->rows && r < r0 + 24 && water_block[0] < 0; r += 2)
                 for (int c = c0 & ~1; c + 1 < wide.map->cols && c < c0 + 32 && water_block[0] < 0; c += 2) {
                     const int e[4] = {wide.entry(c, r), wide.entry(c + 1, r), wide.entry(c, r + 1), wide.entry(c + 1, r + 1)};
@@ -903,6 +953,18 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                     if (*g && (*g)->cram == 0x38)
                         if (const ArtPack::Backdrop* lk = art->shared_backdrop(0x38); lk && !lk->layers.empty()) *g = lk;
         }
+    }
+    bool split8 = false;
+    if (sky8 && f.display_on && wide.locked && !in_match) {
+        int crams[2] = {-1, -1}, n = 0;
+        for (int i = 0; i < 16 && n < 2; i++) {
+            const int c = l0.cram[i] & 63;
+            bool own = false;
+            const bool two = (sky_colour(uint8_t(c), level_now, &own) && own) || (level_now == 16 && (c == 0x20 || c == 0x38));
+            if (!two || c == crams[0]) continue;
+            crams[n++] = c;
+        }
+        if (n == 2) split_a = std::min(crams[0], crams[1]), split_b = std::max(crams[0], crams[1]), split8 = true;
     }
     if (art && f.display_on && in_match && f.scenery && (l0.cram[dom] & 63) != 0x30 && !art->fill(0x30, level_now)) {
         bool has_sky = false;
@@ -1223,6 +1285,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         return rock_state[k] == 1;
     };
     uint8_t sky_state[1024] = {};
+    auto sky_known = [&](uint8_t c) -> bool { return art ? art->backdrop(c, level_now) != nullptr : sky8 && sky_colour(c, level_now); };
     auto sky_tile = [&](int e) {
         const int k = (e & 0x1ff) * 2 + ((e & 0x800) ? 1 : 0);
         if (!sky_state[k]) {
@@ -1324,12 +1387,12 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         for (int r = room_row * 24; r < room_row * 24 + 24 && !sky; r++) {
             const int e = wide.entry(edge_col, r);
             sky = e >= 0 && sky_tile(e);
-            if (!sky && e >= 0 && art) {
+            if (!sky && e >= 0 && (art || sky8)) {
                 bool plain = true;
                 const int c0 = tpw(uint16_t(e & 0x1ff), 0, 0);
                 for (int q = 0; q < 64 && plain; q++) plain = tpw(uint16_t(e & 0x1ff), q & 7, q >> 3) == c0;
-                const ArtPack::Backdrop* b = plain ? art->backdrop(l0.cram[c0 | ((e & 0x800) ? 16 : 0)], level_now) : nullptr;
-                sky = b && (b->cram == 0x30);
+                const uint8_t c = l0.cram[c0 | ((e & 0x800) ? 16 : 0)];
+                sky = plain && (c & 63) == 0x30 && sky_known(c);
             }
         }
         outside_state[edge_col * 64 + room_row] = sky;
@@ -1525,7 +1588,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             if (eq < 0 || !(eq & 0x8000)) return 0;
             if (plain_tile(eq)) {
                 const uint8_t c = l0.cram[tpw(uint16_t(eq & 0x1ff), 0, 0) | ((eq & 0x800) ? 16 : 0)];
-                if ((c & 63) == (l0.cram[dom] & 63) || (art && art->backdrop(c, level_now))) return 0;
+                if ((c & 63) == (l0.cram[dom] & 63) || sky_known(c)) return 0;
             }
         }
         if (rooms && outside(edge_col, r16 / 12)) return 0;
@@ -1569,7 +1632,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         auto open_sky = [&](int e) {
             if (e < 0 || !plain_tile(e)) return false;
             const uint8_t c = l0.cram[tpw(uint16_t(e & 0x1ff), 0, 0) | ((e & 0x800) ? 16 : 0)];
-            return (c & 63) == (l0.cram[dom] & 63) || (art && art->backdrop(c, level_now));
+            return (c & 63) == (l0.cram[dom] & 63) || sky_known(c);
         };
         if (open_sky(e0)) return -1;
         if (e0 >= 0 && !(e0 & 0x8000)) {
@@ -1653,7 +1716,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         auto open_sky = [&](int e) {
             if (e < 0 || !plain_tile(e)) return false;
             const uint8_t c = l0.cram[tpw(uint16_t(e & 0x1ff), 0, 0) | ((e & 0x800) ? 16 : 0)];
-            return (c & 63) == (l0.cram[dom] & 63) || (art && art->backdrop(c, level_now));
+            return (c & 63) == (l0.cram[dom] & 63) || sky_known(c);
         };
         if (open_sky(e0)) return m;
         if (e0 >= 0 && !(e0 & 0x8000)) {
@@ -1782,7 +1845,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     };
     auto room_has = [&](int wx, int wy, int colour) { return ((room_bits(wx, wy) >> (colour & 63)) & 1) != 0; };
     static const bool king_robe_old = getenv("AK_KING_ROBE_OLD") != nullptr;
-    const bool split_rooms = rooms || (!king_robe_old && f.by_colour && !in_match && wide.locked && wide.map);
+    const bool split_rooms = rooms || (!king_robe_old && (f.by_colour || split8) && !in_match && wide.locked && wide.map);
     int ground_top[2] = {-1, -1};
     int ground_block[2] = {-1, -1};
     int ground_period[2] = {16, 16};
@@ -1790,6 +1853,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     int ground_band_top[2] = {-2, -2};
     int ground_solid_down[2] = {-1, -1};
     uint64_t ground_colours[2] = {0, 0};
+    int canopy_rows[2] = {-1, -1}, canopy_cols[2] = {0, 0}, canopy_from[2] = {0, 0};
     int edge_sky_memo[2] = {-2, -2};
     int ground_solid[2] = {-1, -1};
     auto ground_beyond = [&](int wx, int wy, int& sx, int& sy) -> int {
@@ -1813,7 +1877,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             if (e < 0 || !plain_tile(e)) return -1;
             {
                 const uint8_t c = l0.cram[tpw(uint16_t(e & 0x1ff), 0, 0) | ((e & 0x800) ? 16 : 0)];
-                if ((c & 63) != (l0.cram[dom] & 63) && !(art && art->backdrop(c, level_now))) {
+                if ((c & 63) != (l0.cram[dom] & 63) && !sky_known(c)) {
                     if (art) return -1;
                     uint64_t& gm = ground_colours[left ? 0 : 1];
                     if (!gm) {
@@ -1834,6 +1898,38 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             return e;
         };
         if (r8 < top) {
+            static const bool canopy_old = getenv("AK_CANOPY_OLD") && atoi(getenv("AK_CANOPY_OLD")) != 0;
+            const int en = left ? 0 : 1;
+            if (canopy_rows[en] < 0) {
+                canopy_rows[en] = 0;
+                if (!canopy_old && level_now == 8) {
+                    const int ncol = map_w / 8;
+                    auto col_at = [&](int k) { return left ? k : ncol - 1 - k; };
+                    for (int k = 0; k <= 4 && !canopy_rows[en]; k += 2)
+                        for (int pc = 2; pc <= 8 && !canopy_rows[en]; pc += 2) {
+                            if (k + 2 * pc > ncol) break;
+                            int rows = 0;
+                            for (int r = 0; r < top; r++) {
+                                bool same = true, leaf = false;
+                                for (int q = 0; q < pc && same; q++) {
+                                    const int a = wide.entry(col_at(k + q), r), b = wide.entry(col_at(k + pc + q), r);
+                                    if (a < 0 || b < 0 || (a & 0x7ff) != (b & 0x7ff)) same = false;
+                                    else if (!sky_tile(a)) leaf = true;
+                                }
+                                if (!same || !leaf) break;
+                                rows++;
+                            }
+                            if (rows) canopy_rows[en] = rows, canopy_cols[en] = pc, canopy_from[en] = k;
+                        }
+                }
+            }
+            if (r8 < canopy_rows[en]) {
+                const int period = canopy_cols[en] * 8;
+                const int b0 = left ? canopy_from[en] * 8 : map_w - canopy_from[en] * 8 - period;
+                sx = b0 + ((wx - b0) % period + period) % period;
+                sy = wy;
+                return wide.entry(sx >> 3, sy >> 3);
+            }
             static const bool peti_perf_old = getenv("AK_PETI_PERF_OLD") != nullptr;
             if (peti_perf_old) return edge_sky();
             int& memo = edge_sky_memo[left ? 0 : 1];
@@ -1895,8 +1991,12 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             const bool edge_to_top = top == 0;
             if (ee >= 0 && (ee & 0x8000) && ((r8 < fl && r8 >= top && !pointed) || (sd && r8 >= band_top && r8 < band1 && !(pointed && edge_to_top)))) {
                 static const bool dive_wall_old = getenv("AK_DIVE_WALL_OLD") != nullptr;
-                const bool dive_row = !dive_wall_old && band0 >= 24 && (level_now == 5 || level_now == 9);
-                if (!water_fill && !dive_row && !edge_to_top && r8 < fl && (left ? -wx : wx - map_w) >= 32) {
+                static const bool foot_wall_old = getenv("AK_FOOT_WALL_OLD") && atoi(getenv("AK_FOOT_WALL_OLD")) != 0;
+                static const bool lake_wall_old = getenv("AK_LAKE_WALL_OLD") && atoi(getenv("AK_LAKE_WALL_OLD")) != 0;
+                const bool lake_row = !lake_wall_old && level_now == 1 && !art && (l0.cram[dom] & 63) == 0x38;
+                const bool dive_row = !dive_wall_old && band0 >= 24 && (level_now == 5 || level_now == 9 || lake_row);
+                const bool foot_row = !foot_wall_old && vertical;
+                if (!water_fill && !dive_row && !foot_row && !edge_to_top && r8 < fl && (left ? -wx : wx - map_w) >= 32) {
                     const int k = art ? -1 : edge_sky();
                     if (k >= 0 && (l0.cram[tpw(uint16_t(k & 0x1ff), 0, 0) | ((k & 0x800) ? 16 : 0)] & 63) != (l0.cram[dom] & 63)) return k;
                     return -1;
@@ -2008,6 +2108,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         }
 
     static const bool no_put_cache = getenv("AK_NO_PUT_CACHE") != nullptr;
+    static const bool pal_fast_old = getenv("AK_PAL_FAST_OLD") != nullptr;
     const bool jk_match = art && st_now == 9 && jk_ready_ >= 10;
     const bool box_up = st_now == 7 || st_now == 9;
     static const bool no_box_mark = getenv("AK_BOX_OLD") != nullptr;
@@ -2668,6 +2769,13 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                 if (pp->c[i] != rp[i] || pp->c[32 + i] != rp[32 + i]) d.d[i >> 4] |= uint16_t(1u << (i & 15));
             return &d;
         };
+        auto pal_only = [&](PutSlot& sl, uint16_t e, uint32_t use) -> bool {
+            if (jc_keep && sl.jcw) return false;
+            const PalDiff* pd = pal_diff(sl.k.pal_id);
+            if (!pd || pd->dom || (pd->d[(e & 0x800) ? 1 : 0] & use)) return false;
+            sl.k.pal_id = row_pal_id;
+            return true;
+        };
         PutSlot* last_sl = nullptr;
         int last_e = -1, last_py = 0, last_wy = 0, last_wxb = 0, last_cell = 0;
         bool last_wide = false;
@@ -2904,9 +3012,11 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             PutSlot& sl = put_slots_[size_t(wy & 255) << put_cols_log2_ | size_t((wxb >> 3) & ((1 << (put_cols_log2_ - 1)) - 1)) |
                                      size_t(wide_px) << (put_cols_log2_ - 1)];
             const PutKey& sk = sl.k;
-            if (sl.gen != put_gen_ || (sl.jcw && sl.jcg != jc_gen_) || sk.e != e || sk.wy != wy || sk.wxb != wxb || sk.py != uint8_t(py) || sk.pal_id != row_pal_id ||
+            if (sl.gen != put_gen_ || (sl.jcw && sl.jcg != jc_gen_) || sk.e != e || sk.wy != wy || sk.wxb != wxb || sk.py != uint8_t(py) ||
                 sk.src_cell != cell || sk.spare != 0 || sk.ver != pat_ver_[held ? 1 : 0][e & 0x1ff])
                 return false;
+            const bool pal_other = sk.pal_id != row_pal_id;
+            if (pal_other && pal_fast_old) return false;
             const int scr_y = wy - wide.cam_y;
             if (sk.flags != uint8_t(wide_px | held << 1 | (scr_y >= f.water_y) << 2 | (scr_y < f.water_y + 8) << 3)) return false;
             if (wy != wt_wy) {
@@ -2918,6 +3028,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             if (sk.wt_mask != ((wt_mask >> ((e & 0x800) ? 16 : 0)) & use) || sk.colours != colour_bits(e, use) ||
                 sk.room != (rooms ? room_bits(wx0, wy) : 0))
                 return false;
+            if (pal_other && !pal_only(sl, e, use)) return false;
             if (sl.checked != put_frame_) {
                 sl.checked = put_frame_;
                 sl.now_slow = (art_tiles && kelp_tile(e)) ||
@@ -2974,6 +3085,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
             }
         }
         const bool water_row = water_fill && y >= f.water_y;
+        const bool under8 = water8_y < (1 << 20) && y >= water8_y;
         const bool fast_wing = pc_on && wide.locked;
         auto water_tail = [&](uint32_t* o, int n, int x, int wx, int wy) {
             if (water_block[0] >= 0) {
@@ -3028,7 +3140,9 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                     PutSlot& sl = slots[size_t(wy0 & 255) << lg | size_t((wxb >> 3) & cmask)];
                     const PutKey& sk = sl.k;
                     bool hit = sl.gen == gen && (!sl.jcw || sl.jcg == jc_gen_) && sk.e == e && sk.wy == wy0 && sk.wxb == wxb && sk.py == uint8_t(py) &&
-                               sk.pal_id == row_pal_id && sk.src_cell == -1 && sk.spare == 0 && sk.ver == ver0[e & 0x1ff];
+                               sk.src_cell == -1 && sk.spare == 0 && sk.ver == ver0[e & 0x1ff];
+                    const bool pal_other = sk.pal_id != row_pal_id;
+                    if (pal_other && pal_fast_old) hit = false;
                     if (hit) {
                         const int scr_y = wy0 - cam_y;
                         hit = sk.flags == uint8_t((scr_y >= wline) << 2 | (scr_y < wline + 8) << 3);
@@ -3042,6 +3156,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                         const uint32_t use = held_tiles ? 0xffffu : used0[e & 0x1ff];
                         hit = sk.wt_mask == ((wt_mask >> ((e & 0x800) ? 16 : 0)) & use) && sk.colours == colour_bits(e, use) &&
                               sk.room == (rooms ? room_bits(wx0, wy0) : 0);
+                        if (hit && pal_other) hit = pal_only(sl, e, use);
                     }
                     if (hit) {
                         if (sl.checked != frame_no) sl.checked = frame_no, sl.now_slow = art_tiles && kelp_tile(e);
@@ -3306,21 +3421,21 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                         continue;
                     }
                     *o = 0;
-                    if (f.by_colour && wide.entry(nc * 32, cr * 24) >= 0) {
+                    if ((f.by_colour || split8) && wide.entry(nc * 32, cr * 24) >= 0) {
                         const int ee = wide.entry(wx < nc * 256 ? nc * 32 : nc * 32 + 31, fdiv(wy, 8));
                         int c = ee >= 0 && plain_tile(ee)
                                     ? l0.cram[tpw(uint16_t(ee & 0x1ff), 0, 0) | ((ee & 0x800) ? 16 : 0)] & 63
                                     : -1;
                         if (c != split_a && c != split_b) c = room_has(nc * 256, cr * 192, split_a) ? split_a : -1;
                         if (c >= 0)
-                            *o = (uint32_t(kPxContent | kPxFar | (c == split_b ? kPxAlt : 0)) << 24) | rgb_of(uint8_t(c));
+                            *o = (uint32_t(kPxContent | kPxFar | (c == split_b && !split8 ? kPxAlt : 0)) << 24) | rgb_of(uint8_t(c));
                     }
                     continue;
                 }
                 const bool vert_px = vertical && (wy >> 3) < f.side_row;
                 if (vert_px && (wx < f.room_x0 || wx >= f.room_x1)) {
                     static const bool wing_open_old = getenv("AK_WING_OPEN_OLD") && atoi(getenv("AK_WING_OPEN_OLD")) != 0;
-                    if (!wing_open_old && !descent_old && pc_on && !(water_fill && y >= f.water_y) && !inside_x) {
+                    if (!wing_open_old && !descent_old && pc_on && !(water_fill && y >= f.water_y) && !under8 && !inside_x) {
                         const bool left = wx < room_x0;
                         int n = cx_hi - cx;
                         if (left) n = std::min({n, room_x0 - wx, -x});
@@ -3348,6 +3463,20 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
                         set_src(sx, sy);
                         putc(o, uint16_t(e), sx & 7, sy & 7, true, wx, wy);
                         wall_shape(o);
+                        continue;
+                    }
+                    if (under8 && (water_block[0] >= 0 || water_tile >= 0)) {
+                        if (y < water8_y + 8) {
+                            const int sxw = f.room_x0 + 96 + (wx & 15);
+                            const int ew = wide.entry(sxw >> 3, wy >> 3);
+                            if (ew >= 0 && !(ew & 0x8000)) {
+                                set_src(sxw, wy);
+                                putc(o, uint16_t(ew), sxw & 7, wy & 7, true, wx, wy);
+                                continue;
+                            }
+                        }
+                        src_cell = -1;
+                        putc(o, uint16_t(water_block[0] >= 0 ? water_block[((wy >> 3) & 1) * 2 + ((wx >> 3) & 1)] : water_tile), wx & 7, wy & 7, true, wx, wy);
                         continue;
                     }
                     if (!(water_fill && y >= f.water_y)) {
@@ -4033,8 +4162,9 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         const uint8_t gs = m.ram[sym::v_gameState & 0x1fff];
         const bool st3 = (gs & 0x0f) == 3;
         if (f.display_on && (st3 || (run_map_ && gs == 0x0a))) {
-            const uint32_t c0 = m.vdp.fb[0];
-            for (int i = 1; i < sms::kWidth * sms::kHeight && !map_words; i++) map_words = m.vdp.fb[i] != c0;
+            const uint32_t* const cfb = console_fb();
+            const uint32_t c0 = cfb[0];
+            for (int i = 1; i < sms::kWidth * sms::kHeight && !map_words; i++) map_words = cfb[i] != c0;
         }
         run_map_ = st3 || (run_map_ && gs == 0x0a && map_words);
     }
@@ -4923,15 +5053,17 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         const int gs = st_now;
         bool blank = fart && !title_hold && gs > 1 && gs != 7 && gs != 9 && on < sms::kHeight;
         if (art && !title_hold && (gs == 3 || gs == 4) && on == sms::kHeight && !blank) {
-            const uint32_t c0 = m.vdp.fb[0];
+            const uint32_t* const cfb = console_fb();
+            const uint32_t c0 = cfb[0];
             bool one = true;
-            for (int i = 0; i < sms::kWidth * sms::kHeight && one; i += 7) one = m.vdp.fb[i] == c0;
+            for (int i = 0; i < sms::kWidth * sms::kHeight && one; i += 7) one = cfb[i] == c0;
             blank = one && (c0 & 0xffffff) != 0;
         }
         if (crown_end && !blank && !title_hold && fading_ && black_ < 1 && on == sms::kHeight) {
-            const uint32_t c0 = m.vdp.fb[0];
+            const uint32_t* const cfb = console_fb();
+            const uint32_t c0 = cfb[0];
             bool one = (c0 & 0xffffff) == 0;
-            for (int i = 0; i < sms::kWidth * sms::kHeight && one; i += 7) one = m.vdp.fb[i] == c0;
+            for (int i = 0; i < sms::kWidth * sms::kHeight && one; i += 7) one = cfb[i] == c0;
             blank = one;
         }
         if (blank && (fading_ || !held_pic)) fading_ = true;

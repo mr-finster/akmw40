@@ -110,7 +110,7 @@ void Machine::run_frame() {
     for (;;) {
         if (line == 0 && pause && !pause_was) z80_nmi(z);
         if (line == 0) pause_was = pause;
-        const bool done = vdp.start_line(line, !unseen);
+        const bool done = vdp.start_line(line, !unseen && own_picture);
         const uint64_t until = (z.cyc / kCyclesPerLine + 1) * kCyclesPerLine;
         run_cpu(*this, until);
         const size_t from = audio.size();

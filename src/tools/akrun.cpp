@@ -13,6 +13,7 @@
 #include "../engine/hooks.h"
 #include "../host/game.h"
 #include "../host/build_worker.h"
+#include "../render/skies.h"
 #include "../host/menu_sfx.h"
 #include "../host/ff_sound.h"
 #include "../host/msgtext.h"
@@ -1094,6 +1095,8 @@ int main(int argc, char** argv) {
             fprintf(stderr, "akrun: %s\n", err.c_str());
             return 1;
         }
+        if (const int d = render::sky_table_differs(art); d >= 0)
+            fprintf(stderr, "akrun: render/skies.h and the pack differ at stage %d, colour 0x%02x (a backdrop added or taken out: the table wants its bit)\n", d / 64, d % 64);
         g.options.art = &art;
         st_mark("the art pack");
         fprintf(stderr, "akrun: art pack: %zu tiles%s\n", art.tiles(), art.has_remap() ? ", a palette" : "");
@@ -1310,6 +1313,8 @@ int main(int argc, char** argv) {
             if (wt.count(f)) g.options.widescreen = !g.options.widescreen;
         }
         g.options.shadows = (use_gl || bench) && fx != 0 && g.options.art != nullptr;
+        static const bool fb_record = getenv("AK_FB_RECORD") && atoi(getenv("AK_FB_RECORD")) != 0;
+        g.m.own_picture = !fb_record;
         bool build = !(fast || (trace == nullptr && video.empty() && !bench && !lock && !getenv("AK_WING_LOG"))) || g.arena.on() || build_worker_live;
         if (!build) {
             auto it = shots.lower_bound(f);
@@ -1424,6 +1429,70 @@ int main(int argc, char** argv) {
                     }
                 }
                 static const int wskip = getenv("AK_WORKER_SKIP") ? std::max(1, atoi(getenv("AK_WORKER_SKIP"))) : 1;
+                static const bool wtwo = getenv("AK_WORKER_TWO") && atoi(getenv("AK_WORKER_TWO")) != 0;
+                if (build_worker_check && wtwo && build && !rw_only && g.cur && g.cur->valid) {
+                    static game::BuildWorker two[2];
+                    static long n = 0, bad[12] = {}, any = 0, shown = 0;
+                    static const char* const kPart[12] = {"canvas", "atlas", "sprite list", "sprite alpha", "sprite motion", "scroll motion", "numbers", "look", "labels", "hud words", "hud match", "hud rest"};
+                    game::BuildWorker& bw = two[f & 1];
+                    bw.submit(g), bw.wait();
+                    const uint32_t* fb = nullptr;
+                    if (const render::Frame* wf = bw.take(&fb)) {
+                        const render::Frame& gf = *g.cur;
+                        bool d[12] = {};
+                        d[0] = memcmp(wf->canvas, gf.canvas, sizeof gf.canvas) != 0 || wf->canvas_hi != gf.canvas_hi;
+                        d[1] = memcmp(wf->atlas, gf.atlas, sizeof gf.atlas) != 0 || wf->atlas_hi != gf.atlas_hi;
+                        d[2] = wf->sprites.size() != gf.sprites.size();
+                        for (size_t i = 0; i < gf.sprites.size() && !d[2]; i++) {
+                            const render::Sprite &x = wf->sprites[i], &y = gf.sprites[i];
+                            d[2] = x.x != y.x || x.y != y.y || x.tile != y.tile || x.tall != y.tall || x.index != y.index || x.extra != y.extra || x.own16 != y.own16;
+                            d[3] = d[3] || x.alpha != y.alpha;
+                            d[4] = d[4] || x.dx != y.dx || x.dy != y.dy;
+                        }
+                        std::vector<uint64_t> pa, pb;
+                        frame_hash(*wf, fb, &pa), frame_hash(gf, fb, &pb);
+                        for (size_t i = 2; i < pa.size() && i < 9; i++) d[3 + i] = pa[i] != pb[i];
+                        bool one = false;
+                        for (int i = 0; i < 12; i++) bad[i] += d[i], one = one || (d[i] && i != 4 && i != 5);
+                        any += one, n++;
+                        if (one && shown < 12 && getenv("AK_WORKER_WHY")) {
+                            shown++;
+                            fprintf(stderr, "two builders: frame %d state %d differs:", f, g.m.ram[sym::v_gameState & 0x1fff]);
+                            for (int i = 0; i < 12; i++) if (d[i]) fprintf(stderr, " %s;", kPart[i]);
+                            fprintf(stderr, " sprites %zu/%zu\n", wf->sprites.size(), gf.sprites.size());
+                            if (d[2]) {
+                                int ex[2] = {0, 0};
+                                for (const render::Sprite& x : wf->sprites) ex[0] += x.extra != 0;
+                                for (const render::Sprite& x : gf.sprites) ex[1] += x.extra != 0;
+                                fprintf(stderr, "two builders:   extra sprites %d/%d;", ex[0], ex[1]);
+                                for (size_t i = 0; i < std::min(wf->sprites.size(), gf.sprites.size()); i++) {
+                                    const render::Sprite &x = wf->sprites[i], &y = gf.sprites[i];
+                                    if (x.x != y.x || x.y != y.y || x.tile != y.tile || x.extra != y.extra || x.index != y.index) {
+                                        fprintf(stderr, " first at %zu: (%d,%d tile %d extra %d index %d own16 %d) / (%d,%d tile %d extra %d index %d own16 %d)", i, int(x.x), int(x.y), x.tile, int(x.extra), x.index, int(x.own16), int(y.x), int(y.y), y.tile, int(y.extra), y.index, int(y.own16));
+                                        break;
+                                    }
+                                }
+                                fprintf(stderr, "\n");
+                            }
+                            if (d[7]) fprintf(stderr, "two builders:   look: mix %g/%g tint_mix %g/%g bd_x %g/%g bd_up %g/%g vertical %d/%d by_colour %d/%d bolt %d grade %d tint %d\n", wf->mix, gf.mix, wf->tint_mix, gf.tint_mix,
+                                              wf->bd_x, gf.bd_x, wf->bd_up, gf.bd_up, int(wf->bd_vertical), int(gf.bd_vertical), int(wf->by_colour), int(gf.by_colour), memcmp(wf->bolt, gf.bolt, sizeof gf.bolt) != 0,
+                                              memcmp(wf->grade_mul, gf.grade_mul, sizeof gf.grade_mul) != 0 || memcmp(wf->grade_add, gf.grade_add, sizeof gf.grade_add) != 0, memcmp(wf->tint_from, gf.tint_from, sizeof gf.tint_from) != 0 || memcmp(wf->tint_to, gf.tint_to, sizeof gf.tint_to) != 0);
+                            if (d[6]) fprintf(stderr, "two builders:   numbers: wide %d,%d/%d,%d clip %d/%d scale %d/%d water %d/%d shake %d,%d/%d,%d side_row %d/%d bolt_layer %d/%d\n", wf->wide_left, wf->wide_right, gf.wide_left, gf.wide_right,
+                                              wf->sprite_clip_x, gf.sprite_clip_x, wf->art_scale, gf.art_scale, wf->water_y, gf.water_y, wf->shake_x, wf->shake_y, gf.shake_x, gf.shake_y, wf->side_row, gf.side_row, wf->bolt_layer, gf.bolt_layer);
+                            if (d[0]) {
+                                int px = 0, y0 = 9999, y1 = -1, x0 = 9999, x1 = -1;
+                                for (size_t i = 0; i < sizeof gf.canvas / 4; i++)
+                                    if (wf->canvas[i] != gf.canvas[i]) px++, y0 = std::min(y0, int(i / render::kCanvasW)), y1 = std::max(y1, int(i / render::kCanvasW)), x0 = std::min(x0, int(i % render::kCanvasW)), x1 = std::max(x1, int(i % render::kCanvasW));
+                                fprintf(stderr, "two builders:   canvas: %d pixels, x %d..%d y %d..%d, the hi canvas %s\n", px, x0, x1, y0, y1, wf->canvas_hi == gf.canvas_hi ? "the same" : "differs");
+                            }
+                        }
+                    }
+                    if (n && (n % 500 == 0 || f == frames - 1)) {
+                        fprintf(stderr, "two builders: %ld frames, %ld differ apart from motion;", n, any);
+                        for (int i = 0; i < 12; i++) if (bad[i]) fprintf(stderr, " %s %ld;", kPart[i], bad[i]);
+                        fprintf(stderr, "\n");
+                    }
+                } else
                 if (build_worker_check && build && !rw_only && g.cur && g.cur->valid && wskip > 1) {
                     static long same = 0, differ = 0, px_total = 0;
                     if (f % wskip == 0) {
@@ -1551,9 +1620,37 @@ int main(int argc, char** argv) {
                 bench_game_ms = rw_ms + (cpu ? cpu_ms() - c0 : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gf0).count());
                 if (bench && !use_gl && f >= video_from && g.cur) {
                     const render::Frame& fr = *g.cur;
+                    if (static FILE* ws = getenv("AK_WINGSTAT") ? fopen(getenv("AK_WINGSTAT"), "wb") : nullptr; ws) {
+                        constexpr int GW = render::kCanvasW / 8, GH = render::kCanvasH / 8;
+                        static std::vector<uint8_t> rec_b(32 + size_t(GW) * GH);
+                        const int32_t head[8] = {f, g.m.ram[sym::v_gameState & 0x1fff], g.m.ram[sym::v_level & 0x1fff], fr.cam_x, fr.cam_y,
+                                                 int32_t(fr.backdrop), int32_t(fr.valid) | (int32_t(fr.display_on) << 1) | (int32_t(fr.bd_vertical) << 2), fr.side_row};
+                        memcpy(rec_b.data(), head, 32);
+                        for (int gy = 0; gy < GH; gy++)
+                            for (int gx = 0; gx < GW; gx++) {
+                                uint8_t v = 0;
+                                unsigned r = 0, gg = 0, bl = 0, n = 0;
+                                for (int y = 0; y < 8; y++)
+                                    for (int x = 0; x < 8; x++) {
+                                        const uint32_t px = fr.canvas[size_t(gy * 8 + y) * render::kCanvasW + gx * 8 + x];
+                                        const uint8_t fl = uint8_t(px >> 24);
+                                        if (!px || !(fl & render::kPxContent)) v |= 1;
+                                        else if (fl & render::kPxFar) v |= 2;
+                                        else v |= 4, r += px & 255, gg += (px >> 8) & 255, bl += (px >> 16) & 255, n++;
+                                    }
+                                if (n) v |= uint8_t(((r / n) >> 6) << 3 | ((gg / n) >> 6) << 5 | ((bl / n) >> 7) << 7);
+                                rec_b[32 + size_t(gy) * GW + gx] = v;
+                            }
+                        fwrite(rec_b.data(), 1, rec_b.size(), ws);
+                    }
                     uint64_t h = 0;
                     if (static const bool hash = getenv("AK_BENCH_HASH") != nullptr; hash) {
-                        h = frame_hash(fr, g.m.vdp.fb);
+                        if (g.m.own_picture) h = frame_hash(fr, g.m.vdp.fb);
+                        else {
+                            static std::vector<uint32_t> rfb(size_t(sms::kWidth) * sms::kHeight);
+                            sms::draw_recorded(g.m.vdp.rec, rfb.data());
+                            h = frame_hash(fr, rfb.data());
+                        }
                     }
                     if (bench_csv) {
                         fprintf(bench_csv, "%d,%.3f", f, bench_game_ms);

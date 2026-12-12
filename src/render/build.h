@@ -184,6 +184,7 @@ private:
     ArtPack::Backdrop tsky_[kModeCount];
     bool tsky_ok_[kModeCount] = {};
     std::vector<uint8_t> hi_set_;
+    std::vector<uint32_t> own_fb_;
     struct JcCell {
         uint32_t walk_stamp = 0, pocket_stamp = 0, gap_stamp = 0;
         int32_t ee = -1;

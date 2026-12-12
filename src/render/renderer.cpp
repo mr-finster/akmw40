@@ -88,7 +88,17 @@ bool Renderer::init(gfx::Device* dev, std::string* err) {
     d.program = "copy";
     if (!(copy_ = dev->pipeline(d, err))) return false;
 #ifndef __EMSCRIPTEN__
-    if (!make_art(err)) return false;
+    {
+        std::string e;
+        if (!make_art(&e)) {
+            if (getenv("AK_ART_FAIL_OLD") && atoi(getenv("AK_ART_FAIL_OLD")) != 0) {
+                if (err) *err = e;
+                return false;
+            }
+            fprintf(stderr, "graphics: the 16-bit shaders failed, the 1986 picture shown: %s\n", e.c_str());
+            art_failed_ = true;
+        }
+    }
 #endif
     d = {};
     d.program = "text";
@@ -221,6 +231,11 @@ bool Renderer::upload_old() {
     return old;
 }
 void Renderer::use_original() {
+    if (orig_dirty_ && orig_from_rec_ && orig_rec_) {
+        orig_px_.resize(size_t(sms::kWidth) * sms::kHeight);
+        sms::draw_recorded(*orig_rec_, orig_px_.data());
+        orig_from_rec_ = false;
+    }
     if (!orig_dirty_ || orig_px_.empty()) return;
     dev_->upload(original_, 0, 0, sms::kWidth, sms::kHeight, orig_px_.data(), sms::kWidth);
     g_up_bytes += sms::kWidth * sms::kHeight * 4;
@@ -358,7 +373,7 @@ float Renderer::art_progress(float* secs) {
     return done + left * 0.95f * (1.0f - std::exp(-t / 8.0f));
 }
 
-void Renderer::set_frame(const Frame& f, const uint32_t* original) {
+void Renderer::set_frame(const Frame& f, const uint32_t* original, const sms::FrameRecord* rec) {
     frame_.sprites = f.sprites;
     memcpy(frame_.line_dx, f.line_dx, sizeof f.line_dx);
     frame_.dy = f.dy;
@@ -477,11 +492,16 @@ void Renderer::set_frame(const Frame& f, const uint32_t* original) {
         if (upload_old()) dev_->upload(atlas_hi_, 0, 0, 256, 256, f.atlas_hi.data(), 256), g_up_bytes += 256 * 256 * 4;
         else upload_changed(atlas_hi_, f.atlas_hi.data(), 256, 256, sent_atlas_hi_);
     }
-    if (upload_old()) {
+    if (!original && rec) {
+        if (!orig_rec_) orig_rec_ = std::make_unique<sms::FrameRecord>();
+        *orig_rec_ = *rec;
+        orig_from_rec_ = true, orig_dirty_ = true;
+        if (upload_old()) use_original();
+    } else if (upload_old()) {
         dev_->upload(original_, 0, 0, sms::kWidth, sms::kHeight, original, sms::kWidth), g_up_bytes += sms::kWidth * sms::kHeight * 4;
     } else if (original) {
         orig_px_.assign(original, original + sms::kWidth * sms::kHeight);
-        orig_dirty_ = true;
+        orig_dirty_ = true, orig_from_rec_ = false;
     }
     have_frame_ = true;
     sky_dirty_ = true;

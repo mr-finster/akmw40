@@ -189,7 +189,20 @@ public:
         const bool bg = parallel_compile();
         GLuint v = compile(GL_VERTEX_SHADER, pr->vs->glsl, d.program, err, !bg);
         if (!v) return nullptr;
-        GLuint f = compile(GL_FRAGMENT_SHADER, pr->fs->glsl, d.program, err, !bg);
+        std::string fs_text = pr->fs->glsl;
+        if (const char* dd = getenv("AK_GL_FS_DUMP")) {
+            if (FILE* fo = fopen((std::string(dd) + "/" + d.program + ".glsl").c_str(), "wb")) fputs(fs_text.c_str(), fo), fclose(fo);
+        }
+        if (const char* di = getenv("AK_GL_FS_DIR")) {
+            if (FILE* fi = fopen((std::string(di) + "/" + d.program + ".glsl").c_str(), "rb")) {
+                std::string t;
+                char buf[65536];
+                for (size_t n; (n = fread(buf, 1, sizeof buf, fi)) > 0;) t.append(buf, n);
+                fclose(fi), fs_text = t;
+                fprintf(stderr, "gfx: %s's fragment shader from %s\n", d.program, di);
+            }
+        }
+        GLuint f = compile(GL_FRAGMENT_SHADER, fs_text.c_str(), d.program, err, !bg);
         if (!f) {
             glDeleteShader(v);
             return nullptr;
@@ -445,7 +458,14 @@ public:
         glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         return glGetError() == GL_NO_ERROR;
     }
-    void finish() override { glFinish(); }
+    void finish() override {
+#ifdef __EMSCRIPTEN__
+        unsigned char px[4];
+        glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+#else
+        glFinish();
+#endif
+    }
     bool keeps() const override { return window_ != nullptr; }
     void set_capture(bool on, int y0, int y1) override { cap_on_ = on, cap_y0_ = y0, cap_y1_ = y1; }
     bool captured(std::vector<std::vector<uint32_t>>& pics, int* w, int* h) override {

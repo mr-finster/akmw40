@@ -9,7 +9,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 Handler.extensions_map[".wasm"] = "application/wasm"
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "web", "out")
+root = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "web", "out")
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8040
 os.chdir(root)
 print(f"http://localhost:{port}/  ({os.path.abspath(root)})")

@@ -73,12 +73,13 @@ $(OBJ)/%.o: %.cpp | $(GEN)/ak_syms.h $(GEN)/ak_cost.h
 $(OBJ)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -std=% -Wall -Wno-unused-function,$(CXXFLAGS)) -std=gnu99 -w -MMD -MP -c $< -o $@
+REC_OPT ?= -O1
 $(OBJ)/$(GEN)/ak_rec.o: $(GEN)/ak_rec.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -O1 -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(REC_OPT) -c $< -o $@
 $(OBJ)/$(GEN)/ak_routines.o: $(GEN)/ak_routines.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -O1 -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(REC_OPT) -c $< -o $@
 $(call objs,$(APP)): CXXFLAGS += $(SDL_CFLAGS)
 
 ifneq ($(findstring apple,$(shell $(CXX) -dumpmachine 2>/dev/null)),)

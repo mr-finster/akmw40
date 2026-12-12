@@ -3,7 +3,7 @@ set -e
 cd "$(dirname "$0")/../.."
 command -v em++ >/dev/null || { echo "no em++: source <emsdk>/emsdk_env.sh first (emsdk install 4.0.10)" >&2; exit 1; }
 SDL_VERSION=3.4.18
-D=$PWD/build/web
+D=${AK_WEB_DIR:-$PWD/build/web}
 mkdir -p "$D/obj" "$D/out"
 JOBS=${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}
 
@@ -41,7 +41,7 @@ export -f compile
 list=()
 for s in $SRCS; do
 	o=$D/obj/$(echo "$s" | tr / _).o; objs+=("$o")
-	case $s in build/gen/ak_rec.cpp|build/gen/ak_routines.cpp) opt=${AK_WEB_REC_OPT:--O1} ;; *) opt=${AK_WEB_OPT:--O2} ;; esac
+	case $s in build/gen/ak_rec.cpp|build/gen/ak_routines.cpp) opt=${AK_WEB_REC_OPT:--O2} ;; *) opt=${AK_WEB_OPT:--O3} ;; esac
 	list+=("$s|$o|em++ $CXXF $opt")
 done
 for s in $CSRCS; do
@@ -52,9 +52,9 @@ printf '%s\n' "${list[@]}" | xargs -P "$JOBS" -I{} bash -c 'IFS="|" read -r s o 
 
 say() { printf '== %s\n' "$*"; }
 say "linking"
-em++ "${objs[@]}" "$D/sdl/lib/libSDL3.a" -o "$D/out/alexkidd.js" -O2 -pthread \
+em++ "${objs[@]}" "$D/sdl/lib/libSDL3.a" -o "$D/out/alexkidd.js" -O3 -pthread \
 	-sASYNCIFY -sASYNCIFY_IGNORE_INDIRECT=1 -sASYNCIFY_STACK_SIZE=1048576 \
-	-sPTHREAD_POOL_SIZE=10 -sSTACK_SIZE=8388608 -sDEFAULT_PTHREAD_STACK_SIZE=4194304 \
+	-sPTHREAD_POOL_SIZE=12 -sSTACK_SIZE=8388608 -sDEFAULT_PTHREAD_STACK_SIZE=4194304 \
 	-sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sMAXIMUM_MEMORY=2147483648 \
 	-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS=1 \
 	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_ak_web_rom -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ENV,ccall,addRunDependency,removeRunDependency \

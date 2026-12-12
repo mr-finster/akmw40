@@ -1234,7 +1234,8 @@ bool make_backdrops(const DumpLookup& dumps, std::vector<Backdrop>& out, std::st
     }
     add(NIGHT, 0,
         {layer(bands({{0, {0, 0, 70}}, {80, {0, 0, 130}}, {150, {30, 30, 180}}, {224, {70, 60, 200}}}, 224), -16, 0.0, 0.02, 1),
-         layer(specks(256, 160, 61, 60, {{255, 255, 206}, {144, 144, 206}}), -16, 0.02, 0.02), layer(crescent(), 22, 0.03, 0.02, NOTINT)},
+         layer(specks(256, 160, 61, 60, {{255, 255, 206}, {144, 144, 206}}), -16, 0.02, 0.02),
+         layer(crescent(768), 22, 0.03, 0.02, NOTINT)},
         {0.2, 0.25, 0.75}, 0.2);
     return true;
 }

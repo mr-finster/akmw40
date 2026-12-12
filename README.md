@@ -507,7 +507,7 @@ download for your system.
 | Mac | `AlexKidd-mac.zip` | macOS 10.13 or later, Apple silicon and Intel |
 | Windows | `AlexKidd-windows.zip` | Windows 10 (1903) or 11, 64-bit |
 | Linux | `AlexKidd-linux-x86_64.tar.gz` | x86-64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3, Arch) |
-| Android | `AlexKidd-android.apk` | Android 8.0 or later, phones and tablets, touch or a controller |
+| Android | `AlexKidd-android.apk` | Android 8.0 or later (64-bit or 32-bit), phones and tablets, touch or a controller |
 | Linux ARM | `AlexKidd-linux-arm64.tar.gz` | ARM64 (a Raspberry Pi 5, ARM laptops and boards), glibc 2.35+ (Ubuntu 22.04, Debian 12, Raspberry Pi OS bookworm) |
 
 1. Unpack it anywhere you can write to.
@@ -564,11 +564,12 @@ The same thing for 64-bit ARM Linux (aarch64), like a Raspberry Pi 5 or ARM lapt
 <details>
 <summary><b>Android</b></summary>
 
-`AlexKidd-android.apk`, for Android 8.0 or later, on Vulkan (or OpenGL ES 3). Open the APK on your phone or tablet,
+`AlexKidd-android.apk`, for Android 8.0 or later (64-bit or 32-bit phones), on Vulkan (or OpenGL ES 3). Open the APK on your phone or tablet,
 allow installs from your browser when Android asks, and install it. Open **Alex Kidd 40** and pick your ROM with
 Android's file picker; it's copied into the app's own folder, with your settings and the 40 Year art, and nothing is
 sent anywhere. The on-screen D-pad and buttons change with what's on screen (OK and Back in the menus), and go away
-when you use a controller. It works held either way up.
+when you use a controller. It works held either way up. The phone vibrates with the game's rumble and a light tick on
+the touch buttons; turn that off in the menu under Controls > Rumble.
 </details>
 
 <details>
@@ -578,6 +579,12 @@ when you use a controller. It works held either way up.
 Firefox and Safari, on computers and phones. Your ROM, settings and saves stay in the browser's own storage for the
 site. On Windows, Chrome and Edge show a short "Preparing the graphics" bar each visit while Windows builds the
 graphics.
+
+**Loading the ROM from a link** (handy on an Xbox or another console browser, where picking a file is awkward): put
+your ROM in Dropbox, copy its share link, and open `https://akmw40.pages.dev/play/?rom=` with the link pasted on the
+end, for example `https://akmw40.pages.dev/play/?rom=https://www.dropbox.com/scl/fi/…/Alex.sms?rlkey=…&dl=0`. The page
+downloads it once, straight from Dropbox to your browser, and keeps it like a picked file. Only Dropbox links are
+taken.
 </details>
 
 ## Controls

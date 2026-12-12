@@ -1,0 +1,6 @@
+11
+its_floor          3 1 96 140 200 160
+down_its_ladder    3 2 0 0 255 191
+goosekas_room      4 2 0 0 255 191
+his_match          4 2 100 140 200 160 c215 1
+won                4 2 100 140 200 160 c216 1
