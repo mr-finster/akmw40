@@ -2555,8 +2555,15 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                                     for (int x : {1, 2, kCols - 3, kCols - 2}) B(y, x) = uint8_t(bg);
                                 cleared = true;
                             }
-                            const bool walks = crossable() && walkable();
+                            bool walks = crossable() && walkable();
                             up_most = 3, bricks_hard = false;
+                            static const bool crusher_cross_old = std::getenv("AK_CRUSHER_CROSS_OLD") != nullptr;
+                            if (walks && !crusher_cross_old && !up && !dn) {
+                                const std::vector<uint8_t> cv = raw_list(r, r.off(2, r.w(r.off(2, uint16_t(et + 2 * rm.list)))));
+                                const size_t cq = plain_at(cv);
+                                for (int e = 0; cq < cv.size() && e < cv[cq] && cq + 4 + 4 * size_t(e) < cv.size() + 1; e++)
+                                    if (cv[cq + 1 + 4 * size_t(e)] == 0x12 || cv[cq + 1 + 4 * size_t(e)] == 0x13) walks = false;
+                            }
                             if (walks) {
                                 laid = true, kind_of = 4, real_here = ti;
                                 used_trap[size_t(ti)] = 1;
