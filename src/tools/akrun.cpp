@@ -757,7 +757,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (miracle_check > 0) {
-        int bad = 0, plain = 0, n = 0, chk_float = 0, chk_float_st = 0, chk_cut = 0, chk_cut_st = 0, chk_carve = 0, chk_carve_st = 0, chk_traps = 0, chk_traps_st = 0, chk_low = 0, chk_low_st = 0, chk_blocked = 0, chk_holes = 0, chk_holes_st = 0, chk_high = 0, chk_high_st = 0, chk_water = 0, chk_water_en = 0, chk_water_few = 0, chk_buried = 0, chk_buried_st = 0;
+        int bad = 0, plain = 0, n = 0, chk_float = 0, chk_float_st = 0, chk_cut = 0, chk_cut_st = 0, chk_carve = 0, chk_carve_st = 0, chk_traps = 0, chk_traps_st = 0, chk_low = 0, chk_low_st = 0, chk_blocked = 0, chk_holes = 0, chk_holes_st = 0, chk_wholes = 0, chk_wholes_st = 0, chk_high = 0, chk_high_st = 0, chk_water = 0, chk_water_en = 0, chk_water_few = 0, chk_buried = 0, chk_buried_st = 0;
         int chk_onbox = 0, chk_onbox_st = 0;
         int n_castles[2] = {};
         int chk_frogs[2] = {}, chk_items[2] = {}, chk_wshort[2] = {}, chk_wbox[2] = {};
@@ -770,6 +770,8 @@ int main(int argc, char** argv) {
             if (!s.water && !s.castle && s.screens > 3 && st >= 0 && st < 13 && s.route.empty())
                 land_n[st]++, land_scr[st] += s.screens, land_en[st] += s.enemies, land_feat[st] += s.joins;
             chk_float += s.floating, chk_cut += s.cut, chk_carve += s.carved, chk_traps += s.traps, chk_traps_st += s.traps > 0, chk_low += s.low_steps, chk_low_st += s.low_steps > 0, chk_blocked += s.blocked, chk_holes += s.holes, chk_holes_st += s.holes > 0;
+            chk_wholes += s.water_holes, chk_wholes_st += s.water_holes > 0;
+            if (s.water_holes && getenv("AK_CHECK_HOLES")) printf("water hole: seed %d %s %d: %d columns, first %s (level %d)\n", sd, what, st + 1, s.water_holes, s.first_water_hole.c_str(), s.level);
             if (s.holes && getenv("AK_CHECK_HOLES")) printf("hole: seed %d %s %d: %d columns, first %s (level %d castle %d)\n", sd, what, st + 1, s.holes, s.first_hole.c_str(), s.level, s.castle);
             chk_high += s.high, chk_high_st += s.high > 0;
             if (s.high && getenv("AK_CHECK_HIGH")) printf("high: seed %d %s %d: %d, first %s (level %d)\n", sd, what, st + 1, s.high, s.first_high.c_str(), s.level);
@@ -1028,6 +1030,7 @@ int main(int argc, char** argv) {
             printf("castles in the first twelve stages: one in %d runs, two in %d, three or more in %d (runs with castles: %zu)\n", hist[1], hist[2], hist[3], castles_in.size());
         }
         printf("holes out the bottom (nothing deadly under them): %d columns in %d stages\n", chk_holes, chk_holes_st);
+        printf("under water, the bed open at the bottom: %d columns in %d stages\n", chk_wholes, chk_wholes_st);
         printf("checks: %d enemies standing on nothing (in %d stages), %d scenery left hanging (in %d stages), %d ways carved (in %d stages), %d places to fall into and not get out of opened (in %d stages), %d stages blocked\n",
                chk_float, chk_float_st, chk_cut, chk_cut_st, chk_carve, chk_carve_st, chk_traps, chk_traps_st, chk_blocked);
         printf("steps up and pits under a low roof opened: %d (in %d stages)\n", chk_low, chk_low_st);

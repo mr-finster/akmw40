@@ -3910,6 +3910,7 @@ int main(int argc, char** argv) {
                 chosen = ok ? copy : std::string();
             } else {
                 SDL_Log("ROM: the picked file couldn't be read: %s", SDL_GetError());
+                a.msgs.push_back(game::rom_read_message(game::RomRead::unreadable, chosen));
                 chosen.clear();
             }
         }

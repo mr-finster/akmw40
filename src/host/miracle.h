@@ -32,6 +32,8 @@ struct Stage {
     int on_box = 0;
     std::string first_on_box;
     int holes = 0;
+    int water_holes = 0;
+    std::string first_water_hole;
     std::string first_hole;
     int high = 0;
     std::string first_high;

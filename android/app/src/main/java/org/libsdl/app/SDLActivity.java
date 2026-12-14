@@ -48,7 +48,11 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.Locale;
@@ -744,6 +748,19 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
+        // akmw40: the picked ROM copied into the app's own files (roms/picked.sms or .zip) here, with the
+        // ContentResolver's stream, and the game given that plain path. SDL's own read of a content:// address
+        // failed on some phones without a word (issue 3, a Moto E7 Plus, Android 10), and a phone that stopped the
+        // app while its picker was open answers a new start that has no dialog waiting: the copy is then sent as a
+        // dropped file, and is in the roms folder the game looks in as it starts, either way
+        if (mFileDialogState == null && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            String copy = copyPickedFile(data.getData());
+            if (copy != null) {
+                SDLActivity.onNativeDropFile(copy);
+            }
+            return;
+        }
+
         if (mFileDialogState != null && mFileDialogState.requestCode == requestCode) {
             /* This is our file dialog */
             String[] filelist = null;
@@ -764,7 +781,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                     }
                 } else {
                     /* Only one file is selected. */
-                    filelist = new String[]{singleFileUri.toString()};
+                    String copy = resultCode == RESULT_OK ? copyPickedFile(singleFileUri) : null;
+                    filelist = new String[]{copy != null ? copy : singleFileUri.toString()};
                 }
             } else {
                 /* User cancelled the request. */
@@ -2053,6 +2071,56 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             e.printStackTrace();
             return -1;
         }
+    }
+
+    // akmw40: a picked file copied into the app's files folder (roms/picked.sms, or .zip for a zip), its path, or
+    // null if it couldn't be read (then the content:// address goes to the game as before)
+    private String copyPickedFile(Uri uri) {
+        if (!"content".equals(uri.getScheme())) {
+            return null;
+        }
+        File dir = new File(getFilesDir(), "roms");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            return null;
+        }
+        File tmp = new File(dir, "picked.tmp");
+        boolean zip = false;
+        long total = 0;
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(tmp)) {
+            if (in == null) {
+                return null;
+            }
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (total == 0 && n >= 2 && buf[0] == 'P' && buf[1] == 'K') {
+                    zip = true;
+                }
+                out.write(buf, 0, n);
+                total += n;
+                if (total > 64L * 1024 * 1024) {   // (nothing the game takes is this big: a video picked by mistake)
+                    throw new java.io.IOException("too big");
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "akmw40: the picked file couldn't be copied: " + e);
+            tmp.delete();
+            return null;
+        }
+        if (total == 0) {
+            tmp.delete();
+            return null;
+        }
+        File dest = new File(dir, zip ? "picked.zip" : "picked.sms");
+        new File(dir, zip ? "picked.sms" : "picked.zip").delete();   // (the start's roms scan: only this one)
+        dest.delete();
+        if (!tmp.renameTo(dest)) {
+            tmp.delete();
+            return null;
+        }
+        Log.v(TAG, "akmw40: the picked file copied to " + dest.getPath() + " (" + total + " bytes)");
+        return dest.getPath();
     }
 
     /**

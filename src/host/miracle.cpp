@@ -3227,9 +3227,10 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                     std::vector<std::array<uint8_t, 4>> v = ents(k);
                     for (size_t i = 0; i < v.size() && !edge_old; i++) {
                         if (v[i][0] != 0x15) continue;
-                        const uint8_t nx = right ? 4 : 20, nn = 30;
+                        static const bool n30_old = std::getenv("AK_SHOWER_30_OLD") != nullptr;
+                        const uint8_t nx = right ? 4 : 20, nn = right || n30_old ? 30 : 29;
                         if (std::getenv("AK_SHOWER_EDGE"))
-                            fprintf(stderr, "shower edge: seed %u stage %d room %d,%d out %s: x %d n %d -> x %d n %d\n", seed, index + 1, rr, cc, right ? "right" : "left", v[i][2], v[i][3], nx, nn);
+                            fprintf(stderr, "shower edge: try %d seed %u stage %d room %d,%d out %s: x %d n %d -> x %d n %d\n", tries, seed, index + 1, rr, cc, right ? "right" : "left", v[i][2], v[i][3], nx, nn);
                         v[i][2] = nx, v[i][3] = nn;
                         set_ents(k, v);
                         for (int y = 0; y < 3; y++) {
@@ -4650,6 +4651,16 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
                     dv = 0;
                 }
                 copy_window(ch.c0, ch.c0 + ch.w - 1, std::max(0, -dv), std::min(kRows - 1, kRows - 1 - dv));
+                static const bool water_pit_old = std::getenv("AK_WATER_PIT_OLD") != nullptr;
+                if (water && !water_pit_old) {
+                    bool hole = false;
+                    for (int k = 0; k < ch.w && !hole; k++) {
+                        const int rs = kRows - 1 - dv, sc = ch.c0 + k;
+                        const int b = rs < 0 ? bg : rs >= kRows ? s.at(kRows - 1, sc) : copied(rs, sc, ch.c0, ch.c0 + ch.w - 1, std::max(0, -dv), std::min(kRows - 1, kRows - 1 - dv));
+                        hole = b < 0 || !s.solid[size_t(b)];
+                    }
+                    if (hole) continue;
+                }
                 for (int k = 0; k < ch.w; k++) {
                     const int sc = ch.c0 + k, dc = c + k;
                     for (int r = 0; r < kRows; r++) {
@@ -6461,6 +6472,10 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
             bool deadly = false;
             for (int r = kRows - 3; r < kRows; r++) deadly |= flag(G(r, c)) == 3;
             if (!deadly && !out->holes++) out->first_hole = "screen " + std::to_string(c / kCols) + " col " + std::to_string(c % kCols) + " (block " + std::to_string(G(kRows - 1, c)) + ")";
+        }
+        out->water_holes = 0, out->first_water_hole.clear();
+        for (int c = kCols; c < C - 2 * kCols && water; c++) {
+            if (!solid_g(kRows - 1, c) && !out->water_holes++) out->first_water_hole = "screen " + std::to_string(c / kCols) + " col " + std::to_string(c % kCols) + " (block " + std::to_string(G(kRows - 1, c)) + ")";
         }
     }
 

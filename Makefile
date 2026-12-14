@@ -121,6 +121,12 @@ $(BIN)/akplay: $(call objs,$(CORE) src/tools/akplay.cpp src/render/gfx_nogpu.cpp
 
 akplay: $(BIN)/akplay
 
+$(BIN)/aktas: $(call objs,$(CORE) src/tools/aktas.cpp src/render/gfx_nogpu.cpp)
+	@mkdir -p $(BIN)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+aktas: $(BIN)/aktas
+
 $(BIN)/akpack: $(call objs,$(CORE) $(PACKGEN) src/tools/akpack.cpp)
 	@mkdir -p $(BIN)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
