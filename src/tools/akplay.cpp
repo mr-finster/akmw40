@@ -330,6 +330,7 @@ struct Waypoint {
 };
 std::vector<Waypoint> g_route;
 std::vector<uint8_t> g_prefix;
+std::string g_out = ".";
 int g_route_level = -1;
 const Waypoint kRoute11[] = {
     {1, 1, 0, 0, 255, 191, 0, 0, "the room over the spears"}, {1, 0, 0, 0, 255, 191, 0, 0, "up the left ladder"},
@@ -704,6 +705,21 @@ bool maze_stage(game::Game& g, std::mt19937& rng, int budget, std::vector<uint8_
             for (const Place& p : places)
                 if (guide_value(p.score) > guide_value(bp->score)) bp = &p;
         way = bp->pads;
+        std::vector<uint8_t> keep;
+        g.snapshot(keep);
+        g.restore(bp->snap);
+        char fn[600];
+        snprintf(fn, sizeof fn, "%s/best.state", g_out.c_str());
+        g.save_state(fn, nullptr);
+        snprintf(fn, sizeof fn, "%s/best.movie", g_out.c_str());
+        if (FILE* f = fopen(fn, "wb")) {
+            fwrite(g_prefix.data(), 1, g_prefix.size(), f);
+            fwrite(bp->pads.data(), 1, bp->pads.size(), f);
+            fclose(f);
+        }
+        g.restore(keep);
+        fprintf(stderr, "akplay: stage %d (rooms): the best place, room %d,%d at %d,%d: %s (and best.state)\n", level,
+                bp->score.rh, bp->score.rv, bp->score.px, bp->score.py, fn);
     }
     if (const char* dir = getenv("AKPLAY_ROOMS")) {
         std::unordered_set<uint64_t> done;
@@ -803,7 +819,7 @@ int main(int argc, char** argv) {
         const std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
         if (a == "--rom") rom_path = next();
-        else if (a == "--out") out = next();
+        else if (a == "--out") out = next(), g_out = out;
         else if (a == "--stages") stages = atoi(next().c_str());
         else if (a == "--frames") max_frames = atoi(next().c_str());
         else if (a == "--tries") tries = atoi(next().c_str());
@@ -888,6 +904,13 @@ int main(int argc, char** argv) {
     }
     const size_t money_from = money_from_arg >= 0 ? size_t(money_from_arg) : movie.size();
     const size_t poke_from = movie.size();
+    std::string run_args;
+    if (miracle_seed >= 0) {
+        run_args += "--miracle " + std::to_string(miracle_seed) + " ";
+        if (miracle_from) run_args += "--miracle-from " + std::to_string(miracle_from) + " ";
+        if (run_length > 0) run_args += "--run-length " + std::to_string(run_length) + " ";
+    }
+    if (g_invincible) run_args += "--invincible ";
     {
         char fa[600];
         snprintf(fa, sizeof fa, "%s/play.args", out.c_str());
@@ -895,6 +918,7 @@ int main(int argc, char** argv) {
             if (g_money)
                 for (int i = 0; i < 3; i++) fprintf(f, "--poke %zu:%04x:99:100000000 ", money_from, (sym::v_money + i) & 0xffff);
             for (const auto& k : start_pokes) fprintf(f, "--poke %zu:%04x:%02x:1 ", poke_from, k.first, k.second);
+            fputs(run_args.c_str(), f);
             fprintf(f, "\n");
             fclose(f);
         }
@@ -1126,6 +1150,7 @@ int main(int argc, char** argv) {
         if (g_money)
             for (int i = 0; i < 3; i++) fprintf(f, "--poke %zu:%04x:99:100000000 ", money_from, (sym::v_money + i) & 0xffff);
         for (const auto& k : start_pokes) fprintf(f, "--poke %zu:%04x:%02x:1 ", poke_from, k.first, k.second);
+        fputs(run_args.c_str(), f);
         fprintf(f, "\n");
         fclose(f);
     }

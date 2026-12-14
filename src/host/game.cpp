@@ -463,6 +463,9 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
     if (run.on && !arena.on() && (m.ram[sym::v_gameState & 0x1fff] & 0x0f) == sym::STATE_GAMEPLAY) {
         const uint8_t st = m.ram[(sym::v_alex + 0x1a) & 0x1fff], y = m.ram[(sym::v_alex + 0x0e) & 0x1fff];
         if (st == 3 && y >= 0xc4 && y < 0xe0) m.ram[(sym::v_alex + 1) & 0x1fff] |= 0x80;
+        static const bool ladder_flag_old = getenv("AK_LADDER_FLAG_OLD") != nullptr;
+        uint8_t& u3 = m.ram[(sym::v_alex + 0x14) & 0x1fff];
+        if (!ladder_flag_old && st == 3 && (u3 & 0x08) && (m.ram[(sym::v_alex + 0x12) & 0x1fff] & 0x80)) u3 &= uint8_t(~0x08);
     }
     icons::show_food(food);
     if (const uint32_t* fi = icons::get(food ? icons::kFoodBurger : icons::kFoodRice)) options.front_icon[1] = fi;
