@@ -1038,6 +1038,7 @@ struct App {
     std::string data_dir, settings_path;
     float rom_btn[4] = {};
     bool portable = false;
+    std::string own_rom_dir;
     std::vector<Shader> shaders;
     Menu menu, shader_menu, picture_menu, display_menu, sound_menu, controls_menu;
     Menu pack_menu;
@@ -3208,6 +3209,15 @@ struct App {
             const float* rb = rom_btn;
             const bool over = mx >= rb[0] && mx < rb[0] + rb[2] && my >= rb[1] && my < rb[1] + rb[3];
             draw_button(ren, w, h, w / 2.0f, h / 2 + 22 * k + below, k, tr::ROM_OPEN, over, rom_btn);
+            if (!own_rom_dir.empty()) {
+                const size_t at = own_rom_dir.find("Android/");
+                std::string shown = at == std::string::npos ? own_rom_dir : own_rom_dir.substr(at);
+                if (!shown.empty() && shown.back() == '/') shown.pop_back();
+                std::string t = tr::ROM_FOLDER;
+                if (const size_t q = t.find("{path}"); q != std::string::npos) t.replace(q, 6, shown);
+                const std::vector<std::string> lc = lines(t);
+                for (size_t i = 0; i < lc.size(); i++) put(lc[i], h / 2 + 40 * k + below + float(i) * 11 * k, 0xa0a8b8ff);
+            }
         }
         if (front >= 0 && !v.enhanced) {
             const std::string t = "< " + game.options.mode_word[front & 7] + " >";
@@ -3727,7 +3737,13 @@ int main(int argc, char** argv) {
     std::vector<std::string> tries;
     if (!rom_arg.empty()) tries.push_back(rom_arg);
     if (!a.set.rom.empty()) tries.push_back(a.set.rom);
-    for (const std::string& dir : {base + "roms", a.data_dir + "roms", std::string("roms"), beside_app.empty() ? std::string() : beside_app + "roms"}) {
+    std::string own_ext;
+#ifdef __ANDROID__
+    if (const char* e = SDL_GetAndroidExternalStoragePath()) own_ext = std::string(e) + "/";
+#endif
+    a.own_rom_dir = own_ext;
+    for (const std::string& dir : {base + "roms", a.data_dir + "roms", std::string("roms"), beside_app.empty() ? std::string() : beside_app + "roms",
+                                   own_ext.empty() ? std::string() : own_ext.substr(0, own_ext.size() - 1), own_ext.empty() ? std::string() : own_ext + "roms"}) {
         if (dir.empty()) continue;
         int n = 0;
         for (const char* pat : {"*.sms", "*.zip"}) {
@@ -3870,6 +3886,17 @@ int main(int argc, char** argv) {
             case SDL_EVENT_DROP_FILE:
                 if (e.drop.data && App::is_state_file(e.drop.data) && a.loaded) a.quick_load(e.drop.data);
                 else if (e.drop.data) a.open_rom(e.drop.data);
+                break;
+            case SDL_EVENT_DID_ENTER_FOREGROUND:
+                if (!a.loaded && !a.own_rom_dir.empty())
+                    for (const std::string& dir : {a.own_rom_dir.substr(0, a.own_rom_dir.size() - 1), a.own_rom_dir + "roms"}) {
+                        int n = 0;
+                        for (const char* pat : {"*.sms", "*.zip"}) {
+                            char** list = SDL_GlobDirectory(dir.c_str(), pat, SDL_GLOB_CASEINSENSITIVE, &n);
+                            for (int i = 0; list && i < n && !a.loaded; i++) a.open_rom(dir + "/" + list[i]);
+                            SDL_free(list);
+                        }
+                    }
                 break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 a.scale_trial_restart("the window's size changed");

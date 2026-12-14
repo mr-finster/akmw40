@@ -44,6 +44,21 @@ struct Burst {
     std::vector<uint8_t> pads;
 };
 
+Burst janken_burst(std::mt19937& rng, int ax, int jx) {
+    Burst b;
+    std::uniform_int_distribution<int> off(4, 14), t(18, 26), slack(0, 6);
+    const int tx = jx - off(rng), dx = tx - ax;
+    const int n = std::abs(dx) / 2 + slack(rng);
+    for (int k = 0; k < n; k++) b.pads.push_back(dx > 0 ? sms::kRight : sms::kLeft);
+    for (int k = 0; k < 20; k++) b.pads.push_back(0);
+    const int tp = t(rng);
+    for (int k = 0; k < 16; k++) b.pads.push_back(sms::kB1);
+    for (int k = 16; k < tp; k++) b.pads.push_back(0);
+    for (int k = 0; k < 3; k++) b.pads.push_back(sms::kB2);
+    for (int k = 0; k < 30; k++) b.pads.push_back(0);
+    return b;
+}
+
 Burst make_burst(std::mt19937& rng, bool wander, bool copter = false) {
     Burst b;
     std::uniform_int_distribution<int> len(50, 110), seg(8, 36), jump(3, 26), pct(0, 99);
@@ -597,7 +612,10 @@ bool maze_stage(game::Game& g, std::mt19937& rng, int budget, std::vector<uint8_
         const int n_bursts = 1 + int(rng() % 3);
         bool dead = false;
         for (int b = 0; b < n_bursts && !dead; b++) {
-            const Burst burst = make_burst(rng, true);
+            static const bool janken_old = getenv("AKPLAY_JANKEN_OLD") != nullptr;
+            const bool janken = !janken_old && ram(g, 0xc3a0) == 0x1c && ram(g, sym::v_hasBattleStarted) &&
+                                !ram(g, sym::v_hasBattleEnded) && rng() % 2 == 0;
+            const Burst burst = janken ? janken_burst(rng, ram(g, sym::v_alex + 12), ram(g, 0xc3ac)) : make_burst(rng, true);
             for (size_t k = 0; k < burst.pads.size() && !dead; k += 12) {
                 const std::vector<uint8_t> chunk(burst.pads.begin() + long(k),
                                                  burst.pads.begin() + long(std::min(burst.pads.size(), k + 12)));

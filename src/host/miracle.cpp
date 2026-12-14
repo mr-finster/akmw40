@@ -161,6 +161,34 @@ template <class V> bool crowds(const V& es, int x, int y) {
         if (std::abs(int(e.x) - x) < 16 && std::abs(int(e.y) - y) < 16) return true;
     return false;
 }
+void flames_apart(std::vector<std::vector<uint8_t>>& lists) {
+    static const bool old = std::getenv("AK_RING_FLAME_OLD") != nullptr;
+    if (old) return;
+    std::vector<int> standing;
+    for (size_t k = 0; k < lists.size(); k++) {
+        const std::vector<uint8_t>& v = lists[k];
+        const size_t o = plain_at(v);
+        for (int i = 0; o < v.size() && i < v[o] && o + 4 + 4 * size_t(i) < v.size() + 1; i++)
+            if (v[o + 1 + 4 * size_t(i)] == 0x57) standing.push_back(int(k) * 256 + v[o + 3 + 4 * size_t(i)]);
+    }
+    if (standing.empty()) return;
+    for (size_t k = 0; k < lists.size(); k++) {
+        std::vector<uint8_t>& v = lists[k];
+        const size_t o = plain_at(v);
+        if (o >= v.size()) continue;
+        std::vector<uint8_t> keep;
+        for (int i = 0; i < v[o] && o + 4 + 4 * size_t(i) < v.size() + 1; i++) {
+            const uint8_t* e = &v[o + 1 + 4 * size_t(i)];
+            bool near = false;
+            for (int sx : standing) near |= e[0] == 0x3d && std::abs(int(k) * 256 + e[2] - sx) < 64;
+            if (!near) keep.insert(keep.end(), e, e + 4);
+        }
+        if (keep.size() / 4 == v[o]) continue;
+        v.resize(o);
+        v.push_back(uint8_t(keep.size() / 4));
+        v.insert(v.end(), keep.begin(), keep.end());
+    }
+}
 bool on_one(const std::vector<uint8_t>& v, int x, int y) {
     std::vector<Ent> es;
     for (int i = 0; !v.empty() && i < v[0] && size_t(4 + 4 * i) < v.size(); i++) es.push_back({v[size_t(1 + 4 * i)], v[size_t(2 + 4 * i)], v[size_t(3 + 4 * i)], v[size_t(4 + 4 * i)]});
@@ -1715,6 +1743,8 @@ namespace {
 bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out, std::string* err, int L = 16) {
     const Rom r{rom};
     const int ladder_b = L == 11 ? 0xe2 : 0x52;
+    int ball_k = -1;
+    std::array<uint8_t, 4> ball_e{};
     static const bool dnew = std::getenv("AK_CASTLE_DESIGN_OLD") == nullptr;
     const int d = r.w(int(sym::rom_LevelDescriptorPointerTable) + 2 * (L - 1));
     const int bank = r.at(d) & 0x0f;
@@ -3221,6 +3251,29 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 v.erase(std::remove_if(v.begin(), v.end(), [](const std::array<uint8_t, 4>& e) { return e[0] == 0x52; }), v.end());
                 if (v.size() != n0) set_ents(k, v);
             }
+            if (L == 11 && !std::getenv("AK_CASTLE_TELEPATHY_OLD")) {
+                bool first = true;
+                for (int j = 0; j < index && first; j++) first = !castle_stage(seed, j);
+                for (int step = 0; first && step < int(path.size()) && ball_k < 0; step++) {
+                    const int mid = int(path.size()) / 2, at = mid + ((step & 1) ? -(step + 1) / 2 : step / 2);
+                    if (at < 1 || at >= int(path.size()) - 1) continue;
+                    const int k = path[size_t(at)].first * W + path[size_t(at)].second;
+                    const std::vector<uint8_t>& m = cb[size_t(k)];
+                    std::vector<std::array<uint8_t, 4>> v = ents(k);
+                    if (v.size() >= 6) continue;
+                    std::vector<std::pair<int, int>> spots;
+                    for (int f = 3; f < kRows; f++)
+                        for (int x = 2; x < kCols - 2; x++) {
+                            if (!solid[size_t(m[size_t(f * kCols + x)])] || flg[size_t(m[size_t(f * kCols + x)])] != 4) continue;
+                            bool open = true;
+                            for (int yy = f - 2; yy < f && open; yy++) open = !solid[size_t(m[size_t(yy * kCols + x)])] && !is_wet(m[size_t(yy * kCols + x)]);
+                            if (open && clear_of(v, f * 16 - 16, x * 16, size_t(-1))) spots.push_back({f * 16 - 16, x * 16});
+                        }
+                    if (spots.empty()) continue;
+                    const auto& sp = spots[size_t(rng.range(0, int(spots.size()) - 1))];
+                    ball_k = k, ball_e = {0x52, uint8_t(sp.first), uint8_t(sp.second), 1};
+                }
+            }
             for (int rr = 0; rr < R && shower_new && L == 16 && brk >= 0; rr++)
                 for (int cc = 1; cc <= P; cc++) {
                     const int k = rr * W + cc, pi = pidx[size_t(k)];
@@ -3978,6 +4031,14 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
     auto list_out = [&](int i) {
         std::vector<uint8_t> v = list_at(i);
         if (!(L == 16 && i / xc == gr - 1 && i % xc == gc)) strip_banned(v);
+        if (ball_k >= 0 && i / xc < R && i % xc >= 1 && (i / xc) * W + i % xc == ball_k) {
+            const size_t q = plain_at(v);
+            if (q < v.size() && v[q] < 9) {
+                const size_t tail = q + 1 + 4 * size_t(v[q]);
+                v.insert(v.begin() + long(std::min(tail, v.size())), ball_e.begin(), ball_e.end());
+                v[q]++;
+            }
+        }
         return v;
     };
     std::vector<std::vector<uint8_t>> made;
@@ -6486,6 +6547,30 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
         }
     }
 
+    if (!std::getenv("AK_FLAME_ROOM_OLD") && !arena && !water && !castle) {
+        auto solid_at = [&](int r, int c) { return r >= 0 && r < kRows && c >= 0 && c < C && s.solid[size_t(grid[size_t(r) * size_t(C) + size_t(c)])]; };
+        for (int k = 0; k < screens; k++) {
+            std::vector<uint8_t>& v = lists[size_t(k)];
+            const size_t o = plain_at(v);
+            if (o >= v.size()) continue;
+            std::vector<uint8_t> keep;
+            for (int i = 0; i < v[o] && o + 4 + 4 * size_t(i) < v.size() + 1; i++) {
+                const uint8_t* e = &v[o + 1 + 4 * size_t(i)];
+                bool room = true;
+                if (e[0] == 0x57) {
+                    const int c = k * kCols + e[2] / 16, fr = (e[1] + 16) / 16;
+                    for (int cc = c - 2; cc <= c + 2 && room; cc++)
+                        for (int r = fr - 4; r <= fr - 2 && room; r++) room = r < 0 || !solid_at(r, cc);
+                }
+                if (room) keep.insert(keep.end(), e, e + 4);
+            }
+            if (keep.size() / 4 == v[o]) continue;
+            v.resize(o);
+            v.push_back(uint8_t(keep.size() / 4));
+            v.insert(v.end(), keep.begin(), keep.end());
+        }
+    }
+
     if (leftward) {
         for (int r = 0; r < kRows; r++) std::reverse(grid.begin() + long(r) * C, grid.begin() + long(r + 1) * C);
         std::reverse(lists.begin(), lists.end());
@@ -6782,6 +6867,7 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
         return false;
     }
 
+    flames_apart(lists);
     for (auto& v : lists) strip_banned(v);
     std::copy(bank.begin(), bank.end(), rom.begin() + long(kLayoutBank) * 0x4000);
     const int e0 = 3 * 0x4000 - kEntityRoom;
@@ -7003,6 +7089,13 @@ void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder
         return false;
     };
     const int N = m.R * m.C;
+    std::vector<uint8_t> brk_behind(size_t(m.C), 0);
+    for (int c = 0; c < m.C; c++)
+        for (int d = 1; d <= 8 && !brk_behind[size_t(c)]; d++) {
+            const int x = leftward ? c + d : c - d;
+            if (x < 0 || x >= m.C) break;
+            for (int rr = 0; rr < m.R && !brk_behind[size_t(c)]; rr++) brk_behind[size_t(c)] = breakable(m.at(rr, x));
+        }
         auto half = [&](int rr, int cc, int part) {
             if (rr < 0) return castle || shaft;
             const int b = m.at(rr, cc);
@@ -7085,6 +7178,8 @@ void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder
                         if ((!leftward && c2 < edge) || (leftward && c2 > edge)) return;
                     }
                     if (drops && r2 > rr) (*drops)[size_t(r2 * m.C + c2)] = 1;
+                    static const bool walk_trap_old = std::getenv("AK_WALK_TRAP_OLD") != nullptr;
+                    if (drops && one_way && !walk_trap_old && brk_behind[size_t(c2)]) (*drops)[size_t(r2 * m.C + c2)] = 1;
                     push(r2, c2, one_way ? std::min(kBack - 1, std::abs(fur - c2)) : 0);
                 };
                 const int at = rr * m.C + cc;
@@ -7134,6 +7229,8 @@ void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder
                 }
                 for (int d : dest[size_t(at)]) go(d / m.C, d % m.C);
                 if (punched[size_t(at)]) continue;
+                static const bool punch_edge_old = std::getenv("AK_PUNCH_EDGE_OLD") != nullptr;
+                if (one_way && !punch_edge_old && behind > 6) continue;
                 punched[size_t(at)] = 1;
                 newly.clear();
                 int k = 0;
