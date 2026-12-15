@@ -383,12 +383,24 @@ struct App {
     }
     void touch_layout(int w, int h) {
         const float u = float(std::min(w, h)) * 0.13f;
-        touch.pad_r = u * 1.45f, touch.pad_x = u * 0.35f + touch.pad_r, touch.pad_y = float(h) - u * 0.35f - touch.pad_r;
+        float il = 0, ir = 0, ib = 0;
+        static const bool safe_old = getenv("AK_TOUCH_SAFE_OLD") != nullptr;
+        if (!safe_old && win) {
+            SDL_Rect sa{};
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(win, &ww, &wh);
+            if (ww > 0 && wh > 0 && SDL_GetWindowSafeArea(win, &sa) && sa.w > 0 && sa.h > 0) {
+                const float sx = float(w) / float(ww), sy = float(h) / float(wh);
+                il = std::max(0.0f, float(sa.x) * sx), ir = std::max(0.0f, float(ww - sa.x - sa.w) * sx);
+                ib = std::max(0.0f, float(wh - sa.y - sa.h) * sy);
+            }
+        }
+        touch.pad_r = u * 1.45f, touch.pad_x = il + u * 0.35f + touch.pad_r, touch.pad_y = float(h) - ib - u * 0.35f - touch.pad_r;
         const float b = u * 1.25f;
         auto at = [&](int i, float x, float y, float bw, float bh) { touch.btn[i][0] = x, touch.btn[i][1] = y, touch.btn[i][2] = bw, touch.btn[i][3] = bh; };
-        at(0, float(w) - u * 0.35f - b * 2.2f, float(h) - u * 0.35f - b, b, b);
-        at(1, float(w) - u * 0.35f - b, float(h) - u * 0.35f - b * 1.9f, b, b);
-        const float my = h > w ? touch.pad_y - touch.pad_r * 1.25f - u * 0.9f : float(h) - u * 0.75f;
+        at(0, float(w) - ir - u * 0.35f - b * 2.2f, float(h) - ib - u * 0.35f - b, b, b);
+        at(1, float(w) - ir - u * 0.35f - b, float(h) - ib - u * 0.35f - b * 1.9f, b, b);
+        const float my = h > w ? touch.pad_y - touch.pad_r * 1.25f - u * 0.9f : float(h) - ib - u * 0.75f;
         at(2, float(w) / 2 - u * 1.9f, my, u * 1.6f, u * 0.55f);
         at(3, float(w) / 2 + u * 0.3f, my, u * 1.6f, u * 0.55f);
         float ty = u * 0.35f;
@@ -397,8 +409,8 @@ struct App {
             const float t0 = float(ren.out_y) + 4 * kd, t1 = t0 + 26 * kd;
             if (ty < t1 && ty + u * 0.55f > t0) ty = t1 + u * 0.2f;
         }
-        at(4, u * 0.35f, ty, u * 1.2f, u * 0.55f);
-        at(5, u * 0.35f + u * 1.4f, ty, u * 1.2f, u * 0.55f);
+        at(4, il + u * 0.35f, ty, u * 1.2f, u * 0.55f);
+        at(5, il + u * 0.35f + u * 1.4f, ty, u * 1.2f, u * 0.55f);
     }
     SDL_Haptic* phone_haptic = nullptr;
     bool phone_haptic_tried = false;
@@ -3440,7 +3452,12 @@ int main(int argc, char** argv) {
     a.data_dir = "/data/", a.portable = false;
 #endif
     {
-        static FILE* logf = fopen((a.data_dir + "alexkidd.log").c_str(), "w");
+        std::string log_dir = a.data_dir;
+#ifdef __ANDROID__
+        if (!getenv("AK_ANDROID_LOG_OLD"))
+            if (const char* e = SDL_GetAndroidExternalStoragePath()) log_dir = std::string(e) + "/";
+#endif
+        static FILE* logf = fopen((log_dir + "alexkidd.log").c_str(), "w");
         static SDL_LogOutputFunction def = SDL_GetDefaultLogOutputFunction();
         if (logf)
             SDL_SetLogOutputFunction(

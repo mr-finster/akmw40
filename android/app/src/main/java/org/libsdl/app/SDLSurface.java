@@ -41,6 +41,10 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
     // Keep track of the surface size to normalize touch events
     protected float mWidth, mHeight;
+    // (akmw40: the surface's buffer at most this many lines on its short side (surfaceChanged), the view's size kept apart
+    // from it: touches and the insets are in the view's pixels)
+    static final int kMaxShort = 540;
+    private int mFixedW = 0, mFixedH = 0;
 
     // Is SurfaceView ready for rendering
     protected boolean mIsSurfaceReady;
@@ -125,6 +129,30 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             return;
         }
 
+        // (akmw40: the picture drawn at 540 lines at most, the display's own scaler stretching it to the screen, as a
+        // browser's canvas at its CSS size is (issue 3: a Moto E7 Plus at 26-39 pictures a second drawing all of its
+        // 1600 x 720, where the browser's build on it is smooth). The view's own size kept for touches and insets)
+        final int vw = getWidth(), vh = getHeight();
+        if (vw > 0 && vh > 0) {
+            final int shortSide = Math.min(vw, vh);
+            if (shortSide > kMaxShort) {
+                final int tw = Math.round((float) vw * kMaxShort / shortSide), th = Math.round((float) vh * kMaxShort / shortSide);
+                if (width != tw || height != th) {
+                    if (mFixedW != tw || mFixedH != th) {
+                        mFixedW = tw;
+                        mFixedH = th;
+                        Log.v("SDL", "surface held at " + tw + "x" + th + " (the view " + vw + "x" + vh + ")");
+                        holder.setFixedSize(tw, th);
+                        return;   // (surfaceChanged again, at that size)
+                    }
+                }
+            } else if (mFixedW != 0) {
+                mFixedW = mFixedH = 0;
+                holder.setSizeFromLayout();
+                return;
+            }
+        }
+
         mWidth = width;
         mHeight = height;
         int nDeviceWidth = width;
@@ -203,6 +231,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Window inset
     @Override
     public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+        // (akmw40: in the surface's pixels, which can be fewer than the view's (surfaceChanged's fixed size))
+        final float sx = getWidth() > 0 && mWidth > 1 ? mWidth / getWidth() : 1.0f, sy = getHeight() > 0 && mHeight > 1 ? mHeight / getHeight() : 1.0f;
         if (Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */) {
             Insets combined = insets.getInsets(WindowInsets.Type.systemBars() |
                                                WindowInsets.Type.systemGestures() |
@@ -210,7 +240,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                                                WindowInsets.Type.tappableElement() |
                                                WindowInsets.Type.displayCutout());
 
-            SDLActivity.onNativeInsetsChanged(combined.left, combined.right, combined.top, combined.bottom);
+            SDLActivity.onNativeInsetsChanged(Math.round(combined.left * sx), Math.round(combined.right * sx),
+                                              Math.round(combined.top * sy), Math.round(combined.bottom * sy));
 
             if (insets.isVisible(WindowInsets.Type.ime())) {
                 if (!mKeyboardVisible) {
@@ -225,6 +256,15 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             }
         }
 
+        else {
+            // (akmw40: Android 10 and under too, the system's bars by the older calls (issue 3's Moto E7 Plus, Android 10:
+            // its buttons down the right edge held sideways, over the touch controls, the safe area never told))
+            @SuppressWarnings("deprecation")
+            int l = insets.getSystemWindowInsetLeft(), r = insets.getSystemWindowInsetRight(),
+                t = insets.getSystemWindowInsetTop(), b = insets.getSystemWindowInsetBottom();
+            SDLActivity.onNativeInsetsChanged(Math.round(l * sx), Math.round(r * sx), Math.round(t * sy), Math.round(b * sy));
+        }
+
         // Pass these to any child views in case they need them
         return insets;
     }
@@ -235,21 +275,24 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         return SDLActivity.handleKeyEvent(v, keyCode, event, null);
     }
 
+    // (akmw40: by the view's own size, the touch's: the surface's buffer can be smaller (surfaceChanged's fixed size))
     private float getNormalizedX(float x)
     {
-        if (mWidth <= 1) {
+        final float w = getWidth() > 1 ? getWidth() : mWidth;
+        if (w <= 1) {
             return 0.5f;
         } else {
-            return (x / (mWidth - 1));
+            return (x / (w - 1));
         }
     }
 
     private float getNormalizedY(float y)
     {
-        if (mHeight <= 1) {
+        final float h = getHeight() > 1 ? getHeight() : mHeight;
+        if (h <= 1) {
             return 0.5f;
         } else {
-            return (y / (mHeight - 1));
+            return (y / (h - 1));
         }
     }
 

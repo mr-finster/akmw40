@@ -32,8 +32,8 @@ set_target_properties(main PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_include_directories(main PRIVATE "${REPO_ROOT}/src" "${REPO_ROOT}/src/z80" "${REPO_ROOT}/build/gen")
 set(AK_VERSION "dev" CACHE STRING "the version in the build (app/build.gradle: git describe)")
 target_compile_definitions(main PRIVATE "AK_BUILD_ID=\"${AK_VERSION}-android\"")
-target_compile_options(main PRIVATE -O2 -ffp-contract=off -Wno-unused-function
+target_compile_options(main PRIVATE -O3 -ffp-contract=off -Wno-unused-function
     $<$<COMPILE_LANGUAGE:C>:-w>)
 set_source_files_properties("${REPO_ROOT}/build/gen/ak_rec.cpp" "${REPO_ROOT}/build/gen/ak_routines.cpp"
-    PROPERTIES COMPILE_OPTIONS "-O1")
+    PROPERTIES COMPILE_OPTIONS "-O2")
 target_link_libraries(main PRIVATE SDL3::SDL3 GLESv3 EGL android log)
