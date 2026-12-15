@@ -3458,6 +3458,8 @@ int main(int argc, char** argv) {
     }
     a.settings_path = a.data_dir + "settings.ini";
     a.set.load(a.settings_path);
+    if (a.set.low_gpu_cap > 0 && !std::getenv("AK_LOW_KEEP_OLD") && !(getenv("AK_LOW_STEP_OLD") && atoi(getenv("AK_LOW_STEP_OLD")) != 0))
+        a.low_cap = a.set.low_gpu_cap, a.low_few = true;
     if (!App::fps_old() && !a.set.vsync) a.set.vsync = 1, a.set.fps = 0;
 #ifdef __ANDROID__
     if (!a.set.fullscreen_chosen) a.set.fullscreen = 1;
@@ -4532,14 +4534,20 @@ int main(int argc, char** argv) {
                                 a.low_try = false, a.low_healthy = 0, a.low_up_need = App::SpeedSteps::up_need_base();
                                 if (a.low_cap > 0) SDL_Log("%s picture kept at %dx at most again", name, a.low_cap);
                                 else SDL_Log("%s picture at its own size again (%dx): the very slow GPU's step undone", name, sc);
+                                if (!std::getenv("AK_LOW_KEEP_OLD")) a.set.low_gpu_cap = a.low_cap, a.save_settings();
                             }
                         } else {
                             const bool very = gpu_wait && sc <= 3 && ((slow && speed < 0.6) || (a.low_cap > 0 && pps < 15.0));
                             a.low_hist = ((a.low_hist << 1) | (very ? 1u : 0u)) & 31u, a.low_n = std::min(5, a.low_n + 1);
                             int very_n = 0;
                             for (int b = 0; b < a.low_n; b++) very_n += (a.low_hist >> b) & 1;
-                            if (sc > 1 && a.low_n >= 5 && very_n >= 4 && (a.low_hist & 1u)) {
-                                a.low_cap = sc - 1, a.low_hist = 0, a.low_n = 0, a.low_healthy = 0, a.low_few = true;
+                            static const bool fast_old = std::getenv("AK_LOW_FAST_OLD") != nullptr;
+                            const bool far_behind = !fast_old && very && pps < 8.0 && wait_avg > 100.0 && a.low_n >= 3 && (a.low_hist & 7u) == 7u;
+                            int to = sc - 1;
+                            if (far_behind) to = std::clamp(int(std::floor(sc * std::sqrt(33.0 / wait_avg))), 1, sc - 1);
+                            if (sc > 1 && (far_behind || (a.low_n >= 5 && very_n >= 4 && (a.low_hist & 1u)))) {
+                                a.low_cap = to, a.low_hist = 0, a.low_n = 0, a.low_healthy = 0, a.low_few = true;
+                                if (!std::getenv("AK_LOW_KEEP_OLD")) a.set.low_gpu_cap = a.low_cap, a.save_settings();
                                 SDL_Log("%s picture drawn at %dx at most from now: the game at %.0f%% of its speed, %.1f pictures a "
                                         "second at %dx, %.0f ms a picture waited for, %d of the last 5 judged stretches (a GPU far too "
                                         "slow for it); %dx tried again after %d stretches of 5 s with the game whole",

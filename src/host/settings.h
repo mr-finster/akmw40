@@ -13,6 +13,7 @@ struct Settings {
     int fx = 1;
     float strength = 0.5f;
     int integer_scale = 0;
+    int low_gpu_cap = 0;
     int enhanced = 1;
     int pre[2][6] = {{0, 1, 0, 0, 0, 0}, {1, 1, 1, 1, 1, 1}};
     bool pre_seen = false;
