@@ -48,6 +48,7 @@ void Settings::load(const std::string& path) {
         else if (k == "strength") strength = float(atof(v.c_str()));
         else if (k == "integer_scale") integer_scale = i;
         else if (k == "low_gpu_cap") low_gpu_cap = std::clamp(i, 0, 2);
+        else if (k == "gfx_gl") gfx_gl = i ? 1 : 0;
         else if (k == "enhanced") enhanced = i ? 1 : 0;
         else if ((k == "preset0" || k == "preset1") && sscanf(v.c_str(), "%d,%d,%d,%d,%d,%d", &pre[k[6] - '0'][0], &pre[k[6] - '0'][1], &pre[k[6] - '0'][2], &pre[k[6] - '0'][3], &pre[k[6] - '0'][4], &pre[k[6] - '0'][5]) >= 4)
             pre_seen = true;
@@ -138,7 +139,7 @@ void Settings::save(const std::string& path) const {
     fprintf(f, "language=%s\n", language.c_str());
     fprintf(f, "rom=%s\nwidescreen=%d\nsmooth=%d\nvsync=%d\nshader=%s\nfx3d=%d\nstrength=%.2f\ninteger_scale=%d\n",
             rom.c_str(), widescreen, smooth, vsync, shader.c_str(), fx, strength, integer_scale);
-    fprintf(f, "low_gpu_cap=%d\n", low_gpu_cap);
+    fprintf(f, "low_gpu_cap=%d\ngfx_gl=%d\n", low_gpu_cap, gfx_gl);
     for (int p = 0; p < 2; p++) fprintf(f, "preset%d=%d,%d,%d,%d,%d,%d\n", p, pre[p][0], pre[p][1], pre[p][2], pre[p][3], pre[p][4], pre[p][5]);
     fprintf(f, "wide_per_art=1\npad_by_name=1\n");
     for (int q = 0; q < 4; q++) fprintf(f, "pad_place%d=%d\n", q + 1, pad_place[q] ? 1 : 0);

@@ -1761,6 +1761,14 @@ struct App {
             {tr::SEED, [this] { return on_off(set.show_seed); }, [this](int) { set.show_seed ^= 1; }, nullptr},
             back(display_menu),
         };
+#ifdef __ANDROID__
+        display_menu.items.insert(display_menu.items.begin() + 1,
+            {tr::GRAPHICS_API, [this] {
+                 const std::string name = set.gfx_gl ? "OpenGL ES" : "Vulkan";
+                 return (set.gfx_gl != 0) == (gl != nullptr) ? name : tr::fill(tr::V_NEXT_START, {{"name", name}});
+             },
+             [this](int) { set.gfx_gl ^= 1; }, nullptr});
+#endif
         if (fs_borderless() || set.fullscreen_exclusive)
             display_menu.items.insert(display_menu.items.begin() + 1,
                 {tr::FULLSCREEN_MODE, [this] { return std::string(fs_borderless() ? tr::V_BORDERLESS : tr::V_FS_STANDARD); },
@@ -3539,7 +3547,11 @@ int main(int argc, char** argv) {
 #ifdef __EMSCRIPTEN__
     const bool want_gl = true;
 #else
+#ifdef __ANDROID__
+    const bool want_gl = (want && !strcmp(want, "opengl")) || gpu_crashed_before || a.set.gfx_gl != 0;
+#else
     const bool want_gl = (want && !strcmp(want, "opengl")) || gpu_crashed_before;
+#endif
 #endif
     const SDL_WindowFlags dpi = getenv("AK_LOW_DPI") && atoi(getenv("AK_LOW_DPI")) != 0 ? 0 : SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!want_gl && gfx::have_sdlgpu()) {
@@ -3783,6 +3795,14 @@ int main(int argc, char** argv) {
 
     a.last = SDL_GetPerformanceCounter();
     while (a.running) {
+#ifndef __EMSCRIPTEN__
+#ifdef __ANDROID__
+        static const bool res_step = getenv("AK_ANDROID_RES_OLD") == nullptr;
+#else
+        static const bool res_step = getenv("AK_RES_STEP_TEST") != nullptr;
+#endif
+        if (res_step && a.refresh > 0 && a.refresh < 65) a.web_res_step(double(SDL_GetTicksNS()) / 1e9);
+#endif
 #ifdef __EMSCRIPTEN__
         const double web_t_end = double(SDL_GetTicksNS()) / 1e9;
         web_next_frame();

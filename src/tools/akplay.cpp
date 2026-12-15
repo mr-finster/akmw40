@@ -369,6 +369,11 @@ int map_y(const game::Game& g) { return ram(g, sym::v_verticalScreenNumber) * 19
 bool reached(const game::Game& g, const Score& s, const Waypoint& w) {
     const int as = ram(g, sym::v_alex + 26);
     const int gs = ram(g, sym::v_gameState) & 0x0f;
+    static const bool room_air_old = getenv("AKPLAY_ROOM_AIR_OLD") != nullptr;
+    const bool whole_room = !room_air_old && !w.addr && w.h >= 0 && w.x0 == 0 && w.y0 == 0 && w.x1 >= 255 && w.y1 >= 191;
+    if (as == 3 && whole_room && (gs == 10 || gs == 9) && !(ram(g, sym::v_scrollFlags) & 0x0f) && !ram(g, sym::v_alex + 9) &&
+        !ram(g, sym::v_alex + 10))
+        return s.rh == w.h && s.rv == w.v;
     if ((gs != 10 && gs != 9) || ram(g, sym::v_alex + 9) || ram(g, sym::v_alex + 10) ||
         ((ram(g, sym::v_scrollFlags) & 0x0f) && !g_map_route) || as == 0x10 || as == 3 || as == 0x0f || as == 0)
         return false;
