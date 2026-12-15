@@ -41,10 +41,6 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
     // Keep track of the surface size to normalize touch events
     protected float mWidth, mHeight;
-    // (akmw40: the surface's buffer at most this many lines on its short side (surfaceChanged), the view's size kept apart
-    // from it: touches and the insets are in the view's pixels)
-    static final int kMaxShort = 540;
-    private int mFixedW = 0, mFixedH = 0;
 
     // Is SurfaceView ready for rendering
     protected boolean mIsSurfaceReady;
@@ -129,30 +125,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             return;
         }
 
-        // (akmw40: the picture drawn at 540 lines at most, the display's own scaler stretching it to the screen, as a
-        // browser's canvas at its CSS size is (issue 3: a Moto E7 Plus at 26-39 pictures a second drawing all of its
-        // 1600 x 720, where the browser's build on it is smooth). The view's own size kept for touches and insets)
-        final int vw = getWidth(), vh = getHeight();
-        if (vw > 0 && vh > 0) {
-            final int shortSide = Math.min(vw, vh);
-            if (shortSide > kMaxShort) {
-                final int tw = Math.round((float) vw * kMaxShort / shortSide), th = Math.round((float) vh * kMaxShort / shortSide);
-                if (width != tw || height != th) {
-                    if (mFixedW != tw || mFixedH != th) {
-                        mFixedW = tw;
-                        mFixedH = th;
-                        Log.v("SDL", "surface held at " + tw + "x" + th + " (the view " + vw + "x" + vh + ")");
-                        holder.setFixedSize(tw, th);
-                        return;   // (surfaceChanged again, at that size)
-                    }
-                }
-            } else if (mFixedW != 0) {
-                mFixedW = mFixedH = 0;
-                holder.setSizeFromLayout();
-                return;
-            }
-        }
-
+        // (akmw40: no fixed size for the surface: SDL_GPU's Vulkan swapchain keeps the screen's own size, the game then
+        // drew a 540-line picture into its corner (hotfix 6, issue 3's Moto E7 Plus))
         mWidth = width;
         mHeight = height;
         int nDeviceWidth = width;
