@@ -460,6 +460,63 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
         }
         ending_ptr_ = ptr;
     }
+    {
+        const uint8_t gs_now = m.ram[sym::v_gameState & 0x1fff] & 0x0f;
+        static const bool respawn_old = getenv("AK_RESPAWN_SAFE_OLD") != nullptr;
+        const bool vertical = (m.ram[sym::v_scrollFlags & 0x1fff] >> sym::SCROLL_VERTICAL_BIT) & 1;
+        const bool placed = !vertical && gs_now == sym::STATE_LIFE_LOST && m.ram[sym::v_alexActionState & 0x1fff] == 2 &&
+                            m.ram[sym::v_invincibilityTimer & 0x1fff] == 0xff;
+        if (run.on && !arena.on() && !respawn_old && placed) {
+            uint8_t& ax = m.ram[(sym::v_alex + 0x0c) & 0x1fff];
+            uint8_t& ay = m.ram[(sym::v_alex + 0x0e) & 0x1fff];
+            if (const char* t = getenv("AK_TEST_RESPAWN_AT")) {
+                int tx = 0, ty = 0;
+                if (sscanf(t, "%d,%d", &tx, &ty) == 2) ax = uint8_t(tx), ay = uint8_t(ty);
+            }
+            auto entry = [&](int sx, int sy, uint8_t& tile) {
+                const uint8_t hs = m.ram[(sym::v_horizontalScroll + 1) & 0x1fff], vs = m.ram[(sym::v_verticalScroll + 1) & 0x1fff];
+                const uint8_t c = uint8_t(sx - hs), e = uint8_t((c >> 2) & 0x3e);
+                int a = sy + vs;
+                if (a > 0xff) a = (a & 0xff) + 0x20;
+                a &= 0xff;
+                if (a >= 0xe0) a = (a + 0x20) & 0xff;
+                const uint16_t addr = uint16_t(0xc800 + (a & 0xf8) * 8 + e);
+                tile = m.ram[addr & 0x1fff];
+                return m.ram[(addr + 1) & 0x1fff];
+            };
+            auto solid = [&](int sx, int sy) { uint8_t t; return (entry(sx, sy, t) & 0x80) != 0; };
+            auto deadly = [&](int sx, int sy) {
+                uint8_t t;
+                return (entry(sx, sy, t) & 0xe0) == 0xa0 && t >= 0x40 && t < 0x70;
+            };
+            auto safe = [&](int x, int y) {
+                if (x < 8 || x > 232 || y < 8 || y > 0x90) return false;
+                for (int dx : {0, 8})
+                    for (int dy : {1, 8, 16, 23})
+                        if (solid(x + dx, y + dy)) return false;
+                bool floor = false;
+                for (int dx : {0, 8}) {
+                    if (deadly(x + dx, y + 25)) return false;
+                    floor |= solid(x + dx, y + 25);
+                }
+                return floor;
+            };
+            if (!safe(ax, ay)) {
+                int bx = -1, by = -1, bd = 1 << 30;
+                for (int x = 16; x <= 224; x += 8)
+                    for (int y = 16; y <= 0x90; y += 8)
+                        if (safe(x, y) && !safe(x, y + 8)) {
+                            const int d = std::abs(x - ax) * 2 + std::abs(y - ay);
+                            if (d < bd) bd = d, bx = x, by = y;
+                        }
+                if (bx >= 0) {
+                    fprintf(stderr, "Miracle Run: Alex back after a life lost at %d,%d, in a block or on lava: put at %d,%d\n", ax, ay, bx, by);
+                    ax = uint8_t(bx), ay = uint8_t(by);
+                    m.ram[(sym::v_alex + 1) & 0x1fff] &= 0x7f;
+                }
+            }
+        }
+    }
     if (run.on && !arena.on() && (m.ram[sym::v_gameState & 0x1fff] & 0x0f) == sym::STATE_GAMEPLAY) {
         const uint8_t st = m.ram[(sym::v_alex + 0x1a) & 0x1fff], y = m.ram[(sym::v_alex + 0x0e) & 0x1fff];
         if (st == 3 && y >= 0xc4 && y < 0xe0) m.ram[(sym::v_alex + 1) & 0x1fff] |= 0x80;
