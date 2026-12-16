@@ -382,7 +382,8 @@ struct App {
         return tm;
     }
     void touch_layout(int w, int h) {
-        const float u = float(std::min(w, h)) * 0.13f;
+        const float u0 = float(std::min(w, h)) * 0.13f, u = u0 * float(std::clamp(set.touch_size, 50, 150)) / 100.0f;
+        const float ub = std::min(u, u0);
         float il = 0, ir = 0, ib = 0;
         static const bool safe_old = getenv("AK_TOUCH_SAFE_OLD") != nullptr;
         if (!safe_old && win) {
@@ -400,17 +401,17 @@ struct App {
         auto at = [&](int i, float x, float y, float bw, float bh) { touch.btn[i][0] = x, touch.btn[i][1] = y, touch.btn[i][2] = bw, touch.btn[i][3] = bh; };
         at(0, float(w) - ir - u * 0.35f - b * 2.2f, float(h) - ib - u * 0.35f - b, b, b);
         at(1, float(w) - ir - u * 0.35f - b, float(h) - ib - u * 0.35f - b * 1.9f, b, b);
-        const float my = h > w ? touch.pad_y - touch.pad_r * 1.25f - u * 0.9f : float(h) - ib - u * 0.75f;
-        at(2, float(w) / 2 - u * 1.9f, my, u * 1.6f, u * 0.55f);
-        at(3, float(w) / 2 + u * 0.3f, my, u * 1.6f, u * 0.55f);
-        float ty = u * 0.35f;
+        const float my = h > w ? touch.pad_y - touch.pad_r * 1.25f - u * 0.9f : float(h) - ib - ub * 0.75f;
+        at(2, float(w) / 2 - ub * 1.9f, my, ub * 1.6f, ub * 0.55f);
+        at(3, float(w) / 2 + ub * 0.3f, my, ub * 1.6f, ub * 0.55f);
+        float ty = ub * 0.35f;
         if (const render::Frame::Hud* hn = set.hud ? hud_now() : nullptr; hn && !hn->time.empty() && ren.out_h > 0) {
             const float kd = hud_dot(ren);
             const float t0 = float(ren.out_y) + 4 * kd, t1 = t0 + 26 * kd;
-            if (ty < t1 && ty + u * 0.55f > t0) ty = t1 + u * 0.2f;
+            if (ty < t1 && ty + ub * 0.55f > t0) ty = t1 + ub * 0.2f;
         }
-        at(4, il + u * 0.35f, ty, u * 1.2f, u * 0.55f);
-        at(5, il + u * 0.35f + u * 1.4f, ty, u * 1.2f, u * 0.55f);
+        at(4, il + ub * 0.35f, ty, ub * 1.2f, ub * 0.55f);
+        at(5, il + ub * 0.35f + ub * 1.4f, ty, ub * 1.2f, ub * 0.55f);
     }
     SDL_Haptic* phone_haptic = nullptr;
     bool phone_haptic_tried = false;
@@ -501,6 +502,10 @@ struct App {
         for (auto& [f, ks] : touch.fingers) for (int k : ks) touch_key(k, false);
         touch.fingers.clear(), touch.on = touch.any = false;
     }
+    uint32_t touch_a(uint32_t c) const {
+        const int op = std::clamp(set.touch_opacity, 20, 100);
+        return (c & 0xffffff00u) | uint32_t(std::lround(float(c & 0xff) * float(op) / 100.0f));
+    }
     void touch_span(int w, int h, float x0, float x1, float y, uint32_t c) {
         if (x1 <= x0) return;
         const float a = float(c & 0xff);
@@ -533,12 +538,12 @@ struct App {
         touch_layout(w, h);
         const float ring = std::max(2.0f, std::round(float(std::min(w, h)) / 300.0f));
         const float r = touch.pad_r, cx = touch.pad_x, cy = touch.pad_y, arm = r * 0.30f, reach = r * 0.82f;
-        touch_disc(w, h, cx, cy, r, 0, 0x0000004c);
-        touch_disc(w, h, cx, cy, r, r - ring, 0xffffff40);
-        ren.draw_rect(w, h, cx - arm, cy - reach, arm * 2, reach * 2, 0xffffff2a);
-        ren.draw_rect(w, h, cx - reach, cy - arm, reach - arm, arm * 2, 0xffffff2a);
-        ren.draw_rect(w, h, cx + arm, cy - arm, reach - arm, arm * 2, 0xffffff2a);
-        auto lit = [&](SDL_Scancode sc, float x, float y, float ww, float hh) { if (touch.held[sc] > 0) ren.draw_rect(w, h, x, y, ww, hh, 0xffffff50); };
+        touch_disc(w, h, cx, cy, r, 0, touch_a(0x0000004c));
+        touch_disc(w, h, cx, cy, r, r - ring, touch_a(0xffffff40));
+        ren.draw_rect(w, h, cx - arm, cy - reach, arm * 2, reach * 2, touch_a(0xffffff2a));
+        ren.draw_rect(w, h, cx - reach, cy - arm, reach - arm, arm * 2, touch_a(0xffffff2a));
+        ren.draw_rect(w, h, cx + arm, cy - arm, reach - arm, arm * 2, touch_a(0xffffff2a));
+        auto lit = [&](SDL_Scancode sc, float x, float y, float ww, float hh) { if (touch.held[sc] > 0) ren.draw_rect(w, h, x, y, ww, hh, touch_a(0xffffff50)); };
         lit(SDL_SCANCODE_UP, cx - arm, cy - reach, arm * 2, reach - arm);
         lit(SDL_SCANCODE_DOWN, cx - arm, cy + arm, arm * 2, reach - arm);
         lit(SDL_SCANCODE_LEFT, cx - reach, cy - arm, reach - arm, arm * 2);
@@ -556,13 +561,13 @@ struct App {
             const bool down = touch.held[tm.sc[i]] > 0;
             if (i < 2) {
                 const float br = b[2] / 2, bx = b[0] + br, by = b[1] + br;
-                touch_disc(w, h, bx, by, br, 0, down ? 0xffffff60 : 0x0000004c);
-                touch_disc(w, h, bx, by, br, br - ring, down ? 0xffffffc0 : 0xffffff50);
+                touch_disc(w, h, bx, by, br, 0, down ? touch_a(0xffffff60) : touch_a(0x0000004c));
+                touch_disc(w, h, bx, by, br, br - ring, down ? touch_a(0xffffffc0) : touch_a(0xffffff50));
             } else {
-                touch_pill(w, h, b, down ? 0xffffff70 : 0xffffff2e);
+                touch_pill(w, h, b, down ? touch_a(0xffffff70) : touch_a(0xffffff2e));
             }
             const float tk = i < 2 ? tk_round : i < 4 ? tk_bar : tk_small, tw = render::Renderer::text_width(tm.name[i], tk);
-            ren.draw_text(w, h, {std::round(b[0] + (b[2] - tw) / 2), std::round(b[1] + (b[3] - 7 * tk) / 2), tk, 0xffffffe0, tm.name[i]});
+            ren.draw_text(w, h, {std::round(b[0] + (b[2] - tw) / 2), std::round(b[1] + (b[3] - 7 * tk) / 2), tk, touch_a(0xffffffe0), tm.name[i]});
         }
     }
     void rec_script() {
@@ -1826,6 +1831,19 @@ struct App {
                                        [this](int) { set.swap_buttons[controls_menu.tab & 3] ^= 1; }, nullptr});
         controls_menu.items.push_back({tr::M_RUMBLE, [this] { return on_off(set.rumble[controls_menu.tab & 3]); },
                                        [this](int) { set.rumble[controls_menu.tab & 3] ^= 1; }, nullptr});
+        ctl_row0 = 3;
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+        const bool touch_rows = true;
+#else
+        const bool touch_rows = getenv("AK_TOUCH_MENU") != nullptr;
+#endif
+        if (touch_rows) {
+            controls_menu.items.push_back({tr::TOUCH_SIZE, [this] { return std::to_string(set.touch_size) + "%"; },
+                                           [this](int d) { set.touch_size = std::clamp(set.touch_size + d * 10, 50, 150); }, nullptr});
+            controls_menu.items.push_back({tr::TOUCH_OPACITY, [this] { return std::to_string(set.touch_opacity) + "%"; },
+                                           [this](int d) { set.touch_opacity = std::clamp(set.touch_opacity + d * 10, 20, 100); }, nullptr});
+            ctl_row0 = 5;
+        }
         for (int b : controls::rows(binds_old()))
             controls_menu.items.push_back({"",
                                            [this, b] {
@@ -1847,12 +1865,12 @@ struct App {
         controls_labels();
 
     }
-    static constexpr int kCtlRow0 = 3;
+    int ctl_row0 = 3;
     void controls_labels() {
         const std::vector<int> rows = controls::rows(binds_old());
-        if (controls_menu.items.size() < size_t(kCtlRow0) + rows.size()) return;
+        if (controls_menu.items.size() < size_t(ctl_row0) + rows.size()) return;
         const bool swap = set.swap_buttons[controls_menu.tab & 3] != 0;
-        for (size_t i = 0; i < rows.size(); i++) controls_menu.items[kCtlRow0 + i].label = controls::name(controls::label_of(rows[i], swap));
+        for (size_t i = 0; i < rows.size(); i++) controls_menu.items[ctl_row0 + i].label = controls::name(controls::label_of(rows[i], swap));
     }
 
     void open_sub(Menu& m) {
@@ -4557,8 +4575,10 @@ int main(int argc, char** argv) {
                         const bool gpu_wait = wait_avg > 2000.0 / 60.0;
                         const char* name = art ? "16-bit" : "original";
                         if (play_judged) a.low_few = a.low_cap > 0 && pps < 18.0;
-                        if (!play_judged || !can) {
+                        static const bool keep_hist_old = std::getenv("AK_LOW_KEEP_HIST_OLD") != nullptr;
+                        if (!can || (!play_judged && keep_hist_old)) {
                             a.low_hist = 0, a.low_n = 0;
+                        } else if (!play_judged) {
                         } else if (a.low_try) {
                             if (gpu_wait && (pps < 15.0 || (slow && speed < 0.6))) {
                                 a.low_up_need = std::min(a.low_up_need * 2, std::max(144, App::SpeedSteps::up_need_base()));
@@ -4579,7 +4599,9 @@ int main(int argc, char** argv) {
                             int very_n = 0;
                             for (int b = 0; b < a.low_n; b++) very_n += (a.low_hist >> b) & 1;
                             static const bool fast_old = std::getenv("AK_LOW_FAST_OLD") != nullptr;
-                            const bool far_behind = !fast_old && very && pps < 8.0 && wait_avg > 100.0 && a.low_n >= 3 && (a.low_hist & 7u) == 7u;
+                            const bool hopeless = !keep_hist_old && pps < 5.0 && wait_avg > 200.0 && a.low_n >= 2 && (a.low_hist & 3u) == 3u;
+                            const bool far_behind = !fast_old && very && pps < 8.0 && wait_avg > 100.0 &&
+                                                    ((a.low_n >= 3 && (a.low_hist & 7u) == 7u) || hopeless);
                             int to = sc - 1;
                             if (far_behind) to = std::clamp(int(std::floor(sc * std::sqrt(33.0 / wait_avg))), 1, sc - 1);
                             if (sc > 1 && (far_behind || (a.low_n >= 5 && very_n >= 4 && (a.low_hist & 1u)))) {

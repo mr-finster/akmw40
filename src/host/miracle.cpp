@@ -3645,6 +3645,50 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                     if (tail < lv.size()) o.insert(o.end(), lv.begin() + long(tail), lv.end());
                     lv = o;
                 }
+        static const bool entry_flame_new = std::getenv("AK_CASTLE_ENTRY_FLAME_OLD") == nullptr;
+        if (dnew && entry_flame_new)
+            for (int k = 0; k < R * W; k++) {
+                std::vector<uint8_t>& lv = lists[size_t(k)];
+                const size_t q = plain_at(lv);
+                if (q >= lv.size() || !lv[q]) continue;
+                const std::vector<uint8_t>& m = cb[size_t(k)];
+                if (m.size() < size_t(kRows * kCols)) continue;
+                auto Bk = [&](int y, int x) { return int(m[size_t(y * kCols + x)]); };
+                std::vector<uint8_t> keep;
+                int n = 0;
+                for (int e = 0; e < lv[q] && q + 4 + 4 * size_t(e) < lv.size() + 1; e++) {
+                    const uint8_t* en = &lv[q + 1 + 4 * size_t(e)];
+                    if (en[0] == 0x57 || en[0] == 0x3d) {
+                        const int reach = en[0] == 0x3d ? 2 : 0;
+                        const int x = (en[2] + 8) / 16, y = std::min(kRows - 1, (en[1] + 8) / 16);
+                        bool bad = false;
+                        for (int yy = std::max(0, y - 2 - reach); yy <= std::min(kRows - 1, y + 2 + reach) && !bad; yy++) {
+                            if (x <= 4 + reach && !solid[size_t(Bk(yy, 0))]) bad = true;
+                            if (x >= kCols - 5 - reach && !solid[size_t(Bk(yy, kCols - 1))]) bad = true;
+                        }
+                        const bool side = bad;
+                        for (int xx = std::max(0, x - 2 - reach); xx <= std::min(kCols - 1, x + 2 + reach) && !bad; xx++)
+                            if ((!solid[size_t(Bk(kRows - 1, xx))] && y >= kRows - 6 - reach) || (!solid[size_t(Bk(0, xx))] && y <= 4 + reach)) bad = true;
+                        if (bad && std::getenv("AK_ENTRY_FLAME_DEBUG")) {
+                            fprintf(stderr, "  flame %02x at %d,%d (%s)\n", en[0], x, y, side ? "side" : "hole");
+                            for (int yy = 0; yy < kRows; yy++) {
+                                for (int xx = 0; xx < kCols; xx++) fputc(xx == x && yy == y ? 'F' : solid[size_t(Bk(yy, xx))] ? '#' : '.', stderr);
+                                fputc('\n', stderr);
+                            }
+                        }
+                        if (bad) continue;
+                    }
+                    keep.insert(keep.end(), en, en + 4), n++;
+                }
+                if (n == lv[q]) continue;
+                if (std::getenv("AK_ENTRY_FLAME_DEBUG")) fprintf(stderr, "entry flame: seed %u L %d room %d,%d: %d out\n", unsigned(seed), L, k / W, k % W, int(lv[q]) - n);
+                const size_t tail = q + 1 + 4 * size_t(lv[q]);
+                std::vector<uint8_t> o(lv.begin(), lv.begin() + long(q));
+                o.push_back(uint8_t(n));
+                o.insert(o.end(), keep.begin(), keep.end());
+                if (tail < lv.size()) o.insert(o.end(), lv.begin() + long(tail), lv.end());
+                lv = o;
+            }
         chk_empty = chk_weed = chk_spike_runs = chk_spike_rooms = chk_way_rooms = chk_frogs = chk_items = chk_walk_short = chk_walk_box = 0;
         for (int rr = 0; rr < R; rr++)
             for (int cc = 0; cc < W; cc++) {
