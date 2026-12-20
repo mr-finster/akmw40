@@ -40,6 +40,7 @@ struct GLPipe : Pipeline {
     std::vector<A> attrs;
     GLTex* tex[16] = {};
     bool pending = false, failed = false;
+    std::string err;
     GLuint vs = 0, fs = 0;
     const gen::Program* pr = nullptr;
     GLint flip_loc = -2;
@@ -262,8 +263,10 @@ public:
             GLint done = 0;
             glGetProgramiv(p->prog, GL_COMPLETION_STATUS_KHR, &done);
             if (!done) return false;
-            if (!linked(p, err)) p->failed = true;
+            static const bool keep_old = getenv("AK_LINK_ERR_OLD") && atoi(getenv("AK_LINK_ERR_OLD")) != 0;
+            if (!linked(p, keep_old ? err : &p->err)) p->failed = true;
         }
+        if (p->failed && err && !p->err.empty()) *err = std::move(p->err);
         return !p->failed;
     }
     bool linked(GLPipe* p, std::string* err) {

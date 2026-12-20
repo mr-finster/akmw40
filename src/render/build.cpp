@@ -992,6 +992,8 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         if (wide.locked) last_cam_x_ = wide.cam_x, last_hs_ = hs_now, last_map_ = map_now;
     }
     f.bd_x = wide.locked ? float(wide.cam_x - cam_bias_x_) : 0;
+    static const bool pan_clear_old = getenv("AK_PAN_CLEAR_OLD") && atoi(getenv("AK_PAN_CLEAR_OLD")) != 0;
+    if (!pan_clear_old) f.bd_pan = 0;
     static const double pan_from = getenv("AK_PAN_FROM") ? atof(getenv("AK_PAN_FROM")) : 0.0;
     if (art && (m.ram[sym::v_gameState & 0x1fff] & 0x0f) <= 1 && (l0.cram[dom] & 63) == 0x2F)
         f.bd_pan = double(rec.frame) + pan_from, f.bd_x = pan_from != 0 ? float(f.bd_pan) : float(rec.frame) * 1.0f;

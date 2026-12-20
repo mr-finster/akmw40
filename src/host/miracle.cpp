@@ -1154,6 +1154,8 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
     std::vector<std::vector<uint8_t>> lists(NL, std::vector<uint8_t>{0});
     static const bool storm_shaft_old = std::getenv("AK_STORM_SHAFT_OLD") != nullptr;
     if (!storm_shaft_old) flyers.erase(std::remove_if(flyers.begin(), flyers.end(), [](const auto& f) { return is_storm(f[0]); }), flyers.end());
+    static const bool ring_shaft_old = std::getenv("AK_RING_SHAFT_OLD") != nullptr;
+    if (!ring_shaft_old) flyers.erase(std::remove_if(flyers.begin(), flyers.end(), [](const auto& f) { return f[0] == 0x3d; }), flyers.end());
     StormClouds storm;
     for (int k = 1; k <= 8 && !flyers.empty(); k++)
         for (int n = rng.range(1 + index / 6, 2 + index / 3), t = 0; n > 0 && t < 40; t++) {
@@ -1745,6 +1747,12 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
     const int ladder_b = L == 11 ? 0xe2 : 0x52;
     int ball_k = -1;
     std::array<uint8_t, 4> ball_e{};
+    struct BallRoom {
+        int k = 0, rr = 0, cc = 0;
+        std::vector<std::pair<int, int>> spots;
+    };
+    std::vector<BallRoom> ball_rooms;
+    int ball_pick = -1;
     static const bool dnew = std::getenv("AK_CASTLE_DESIGN_OLD") == nullptr;
     const int d = r.w(int(sym::rom_LevelDescriptorPointerTable) + 2 * (L - 1));
     const int bank = r.at(d) & 0x0f;
@@ -3251,10 +3259,12 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 v.erase(std::remove_if(v.begin(), v.end(), [](const std::array<uint8_t, 4>& e) { return e[0] == 0x52; }), v.end());
                 if (v.size() != n0) set_ents(k, v);
             }
+            static const bool ball_reach_old = std::getenv("AK_BALL_REACH_OLD") != nullptr;
+            ball_rooms.clear();
             if (L == 11 && !std::getenv("AK_CASTLE_TELEPATHY_OLD")) {
                 bool first = true;
                 for (int j = 0; j < index && first; j++) first = !castle_stage(seed, j);
-                for (int step = 0; first && step < int(path.size()) && ball_k < 0; step++) {
+                for (int step = 0; first && step < int(path.size()) && (ball_reach_old ? ball_k < 0 : true); step++) {
                     const int mid = int(path.size()) / 2, at = mid + ((step & 1) ? -(step + 1) / 2 : step / 2);
                     if (at < 1 || at >= int(path.size()) - 1) continue;
                     const int k = path[size_t(at)].first * W + path[size_t(at)].second;
@@ -3270,8 +3280,13 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                             if (open && clear_of(v, f * 16 - 16, x * 16, size_t(-1))) spots.push_back({f * 16 - 16, x * 16});
                         }
                     if (spots.empty()) continue;
-                    const auto& sp = spots[size_t(rng.range(0, int(spots.size()) - 1))];
-                    ball_k = k, ball_e = {0x52, uint8_t(sp.first), uint8_t(sp.second), 1};
+                    if (ball_reach_old) {
+                        const auto& sp = spots[size_t(rng.range(0, int(spots.size()) - 1))];
+                        ball_k = k, ball_e = {0x52, uint8_t(sp.first), uint8_t(sp.second), 1};
+                        continue;
+                    }
+                    if (ball_pick < 0) ball_pick = rng.range(0, int(spots.size()) - 1);
+                    ball_rooms.push_back({k, path[size_t(at)].first, path[size_t(at)].second, spots});
                 }
             }
             for (int rr = 0; rr < R && shower_new && L == 16 && brk >= 0; rr++)
@@ -3825,6 +3840,22 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 if (!out_ok) break;
             }
             if (!out_ok) continue;
+            for (const BallRoom& br : ball_rooms) {
+                std::vector<std::pair<int, int>> ok;
+                const std::vector<uint8_t>& bm = cb[size_t(br.k)];
+                for (const auto& sp : br.spots) {
+                    const int f = sp.first / 16 + 1, x = sp.second / 16;
+                    if (!seen[size_t((br.rr * kRows + f) * MC + br.cc * kCols + x)]) continue;
+                    if (flg[size_t(bm[size_t((f - 1) * kCols + x)])] == 3 || flg[size_t(bm[size_t((f - 2) * kCols + x)])] == 3) continue;
+                    ok.push_back(sp);
+                }
+                if (ok.empty()) continue;
+                const auto& sp = ok[size_t(std::max(0, ball_pick)) % ok.size()];
+                ball_k = br.k, ball_e = {0x52, uint8_t(sp.first), uint8_t(sp.second), 1};
+                break;
+            }
+            if (std::getenv("AK_CASTLE_DEBUG") && !ball_rooms.empty())
+                fprintf(stderr, "castle try %d: the Telepathy Ball %s\n", tries, ball_k >= 0 ? "placed where the walk got to" : "left out: no place got to");
         }
         found = true;
         static const bool fill2_new = std::getenv("AK_CASTLE_FILL2_OLD") == nullptr;

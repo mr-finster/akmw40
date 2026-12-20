@@ -913,10 +913,16 @@ void Arena::shower_quiet(sms::Machine& m) {
 void Arena::shower(sms::Machine& m) {
     if (shower_c0_ < 0) return;
     auto bg_word = [&](int r, int c) { return rd16(rom_, sym::rom_backgroundMetatile + 2 * uint32_t((r & 1) * 2 + (c & 1))); };
+    static const bool box_old = getenv("AK_SHOWER_BOX_OLD") && atoi(getenv("AK_SHOWER_BOX_OLD")) != 0;
+    auto is_water = [](uint16_t w) { return (w & 0xff00) == 0x7000 && ((w & 0xff) == 0x43 || (w & 0xff) == 0x44); };
     auto pour_row = [&](int r, uint16_t tile) {
         for (int c = shower_c0_; c <= shower_c1_; c++) {
             uint16_t w = 0;
             if (!nt_word(m, r, c, &w, false)) continue;
+            if (!box_old && water_[r][c] && !is_water(w)) {
+                water_[r][c] = 0;
+                continue;
+            }
             const bool empty = (w & 0xff) == 0 || (w & 0xff) == (bg_word(r, c) & 0xff) || water_[r][c];
             if (!empty) continue;
             if (!water_[r][c]) under_water_[r][c] = w;
@@ -956,8 +962,10 @@ void Arena::shower(sms::Machine& m) {
             shower_top_++;
             for (int c = shower_c0_; c <= shower_c1_ && shower_top_ < 24; c++)
                 if (water_[shower_top_][c]) {
+                    uint16_t now = 0;
+                    const bool still = box_old || (nt_word(m, shower_top_, c, &now, false) && is_water(now));
                     uint16_t w = under_water_[shower_top_][c];
-                    nt_word(m, shower_top_, c, &w, true);
+                    if (still) nt_word(m, shower_top_, c, &w, true);
                     water_[shower_top_][c] = 0;
                 }
             if (shower_top_ >= 23) shower_state_ = 0, shower_t_ = 600 + int(rand() % 600);

@@ -444,8 +444,10 @@ public:
             cap_end_frame();
             return;
         }
+        const bool asked = acquired_;
         acquired_ = false;
         end_copy();
+        const bool had_cmd = cmd_ != nullptr;
         if (cmd_) {
             if (tm_want()) {
                 const Uint64 t0 = SDL_GetTicksNS();
@@ -456,6 +458,8 @@ public:
         }
         cmd_ = nullptr;
         frame_start_ = true;
+        static const bool hidden_old = getenv("AK_HIDDEN_WAIT_OLD") && atoi(getenv("AK_HIDDEN_WAIT_OLD")) != 0;
+        if (had_cmd && win_ && !asked && !hidden_old) SDL_WaitForGPUIdle(dev_);
     }
     GpuTime take_gpu_time() override {
         GpuTime g;

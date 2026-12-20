@@ -1908,7 +1908,11 @@ struct App {
         if (pack_making) return say(tr::PACK_MAKING);
         if (game.arena.on()) return say(tr::SAY_STATE_ARENA);
         std::string err;
-        say(game.save_state(state_path(), &err) ? std::string(tr::SAY_STATE_SAVED) : err);
+        const bool ok = game.save_state(state_path(), &err);
+#ifdef __EMSCRIPTEN__
+        if (ok && !(getenv("AK_WEB_SAVE_SYNC_OLD") && atoi(getenv("AK_WEB_SAVE_SYNC_OLD")) != 0)) web_sync();
+#endif
+        say(ok ? std::string(tr::SAY_STATE_SAVED) : err);
     }
     double restart_t = -1e9;
     void web_res_step(double t_end) {
@@ -3415,6 +3419,10 @@ int main(int argc, char** argv) {
 #endif
 #ifdef __EMSCRIPTEN__
     SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
+#endif
+#ifdef __ANDROID__
+    if (!(getenv("AK_ANDROID_ORIENT_OLD") && atoi(getenv("AK_ANDROID_ORIENT_OLD")) != 0))
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     const bool init_old = getenv("AK_AUDIO_INIT_OLD") && atoi(getenv("AK_AUDIO_INIT_OLD")) != 0;
     if (!SDL_Init(init_old ? SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) {
