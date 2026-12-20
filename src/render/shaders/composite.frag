@@ -441,7 +441,7 @@ vec3 shade(vec2 p, float eye) {
     vec2 sp = p + vec2(k * 0.6, 0.0);
     vec4 s = vec4(0.0);
     if (sprNear(sp)) s = spriteAt(sp);
-    bool spriteShown = s.a > 0.5 && !(has(a, HIGH));
+    bool spriteShown = s.a > 0.7 && !(has(a, HIGH));
     if (!spriteShown && uWaterTint.a > 0.0 && p.y >= uWaterY - 2.0 && (!has(a, CONTENT) || has(a, FAR) || has(a, FILL)))
         col = mix(col, uWaterTint.rgb, uWaterTint.a);
     if (spriteShown) { col = s.rgb; gBdBlend = false; }

@@ -306,12 +306,21 @@ main{display:flex; flex-direction:column; align-items:center; text-align:center;
       <div class="pop" role="dialog" aria-label="Changelog">
         <p><b>%VERSION%</b> &middot; %DATE%</p>
         <ul>
+          <li><b>Much faster on every device.</b> The picture takes 2 to 9 times less graphics work: on our test machine, which draws on the CPU, a 1080p frame went from 59 ms to 19.5 ms with the 40 Year art and from 48 ms to 5.3 ms with the 1986 art. Phones, tablets, older laptops and the browser gain the most.</li>
+          <li>The browser and OpenGL ES draw straight onto the screen: one full-screen copy less every frame.</li>
+          <li>The log records how long your graphics chip takes per frame, where the device can tell the game.</li>
+          <li><b>Miracle Run:</b> back somewhere safe after a life lost, and no flame right beside a castle room's doorway.</li>
+          <li><b>Touch size</b> and <b>Touch opacity</b> in Controls (Android and the browser).</li>
+          <li><b>Android:</b> a Graphics setting (Vulkan or OpenGL ES) in Screen, and the touch buttons clear of the screen's edges.</li>
+          <li>Very old graphics cards switch to a smaller picture sooner and remember it.</li>
+        </ul>
+<details><summary>v1.2.1</summary><ul>
           <li><b>Miracle Run: the finale's shower rooms can always be passed.</b> In a room left by its left side the water came down out of order.</li>
           <li><b>Miracle Run: no more holes in the lake bed</b> to swim into and get stuck.</li>
           <li><b>Miracle Run: the finale can always be finished</b> (14 Dec: a crusher room could shut the way to Janken, and a jump up out of a room after a ladder could go down into the wall).</li>
           <li><b>Miracle Run: the Telepathy Ball</b> in the castle, and fewer dead ends; <b>Android:</b> the ROM can be copied into the game's own folder (15 Dec).</li>
           <li><b>Android: choosing your ROM works on more phones</b>, and a file that can't be read is said so.</li>
-        </ul>
+        </ul></details>
 <details><summary>v1.2.0</summary><ul>
           <li><b>Older graphics cards start now</b>, with the original 1986 art and a note why, instead of closing.</li>
           <li><b>Your phone vibrates</b> with the game's rumble and a tick on the touch buttons (Android).</li>

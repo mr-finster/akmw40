@@ -821,6 +821,7 @@ int main(int argc, char** argv) {
         const int seed0 = getenv("AK_CHECK_FROM") ? atoi(getenv("AK_CHECK_FROM")) : 0;
         std::map<std::string, std::pair<int, int>> by_kind;
         int stray_n = 0, stray_stages = 0;
+        int respawn_n = 0, respawn_stages = 0;
         int unwinnable = 0, trapped = 0, tight = 0, inside_n = 0, inside_stages = 0, walkers = 0, walk_stuck = 0, walk_sunk = 0, walk_stages = 0;
         std::set<std::pair<uint64_t, uint32_t>> seam_ref;
         std::map<uint64_t, int> seam_open;
@@ -927,6 +928,10 @@ int main(int argc, char** argv) {
             walkers += vd.walkers, walk_stuck += vd.walker_stuck, walk_sunk += vd.walker_sunk, walk_stages += (vd.walker_stuck + vd.walker_sunk) > 0;
             if ((vd.walker_stuck || vd.walker_sunk) && getenv("AK_CHECK_WALKERS"))
                 printf("walkers: seed %d %s %d (level %d): %d stuck, %d sunk:%s\n", sd, what, st + 1, s.level, vd.walker_stuck, vd.walker_sunk, vd.walker_at.c_str());
+            if (vd.respawn_bad) {
+                respawn_n += vd.respawn_bad, respawn_stages++;
+                if (getenv("AK_CHECK_RESPAWN")) printf("respawn trap: seed %d %s %d (%s, level %d): %d:%s\n", sd, what, st + 1, vd.kind.c_str(), s.level, vd.respawn_bad, vd.respawn_at.c_str());
+            }
             if (vd.stray_ends) {
                 stray_n += vd.stray_ends, stray_stages++;
                 printf("end away from the end: seed %d %s %d (%s, level %d): %d:%s\n", sd, what, st + 1, vd.kind.c_str(), s.level, vd.stray_ends, vd.stray_at.c_str());
@@ -952,6 +957,7 @@ int main(int argc, char** argv) {
                     for (const auto& t : dump.things)
                         printf("thing: seed -1 own 0 level %d screen %d,%d kind %02x x %d y %d\n", L, t.sr, t.sc, t.kind, t.x, t.y);
                 printf("own level %d (%s): %d inside:%s; walkers %d, stuck %d, sunk %d:%s\n", L, vd.kind.c_str(), vd.inside, vd.inside_at.c_str(), vd.walkers, vd.walker_stuck, vd.walker_sunk, vd.walker_at.c_str());
+                printf("own level %d (%s): respawn traps %d:%s\n", L, vd.kind.c_str(), vd.respawn_bad, vd.respawn_at.c_str());
             }
         for (int sd = seed0; sd < seed0 + miracle_check; sd++)
             for (int st = 0; st < run_len; st++) {
@@ -994,6 +1000,7 @@ int main(int argc, char** argv) {
         for (const auto& [kind, c] : by_kind) printf(" %s %d/%d", kind.c_str(), c.first - c.second, c.first);
         printf("; %d of them for a place to fall into and not get out of; %d swum or flown only through one-block gaps\n", trapped, tight);
         printf("ends away from the stage's end (the rice ball, Janken, Namui's old man): %d in %d stages\n", stray_n, stray_stages);
+        printf("respawn traps (scrolls where a life lost's respawn leaves Alex in a block, on lava or nowhere; AK_CHECK_RESPAWN=1 lists): %d in %d stages\n", respawn_n, respawn_stages);
         printf("inside blocks at the start: %d things in %d stages (AK_CHECK_INSIDE=1 lists them)\n", inside_n, inside_stages);
         printf("green walkers ($54) played out: %d, stuck %d, standing in blocks %d, in %d stages (AK_CHECK_WALKERS=1 lists them)\n", walkers, walk_stuck, walk_sunk, walk_stages);
         printf("green walkers stuck as made (make_stage played them out): trap blocks filled %d (in %d stages), walkers taken out %d (in %d stages) (AK_NOTCH_DEBUG=1 lists them)\n", chk_wfill, chk_wfill_st, chk_wdrop, chk_wdrop_st);
@@ -2113,7 +2120,8 @@ int main(int argc, char** argv) {
                 static const int tn = getenv("AK_TOGGLE_DISSOLVE") ? std::max(0, atoi(getenv("AK_TOGGLE_DISSOLVE"))) : 12;
                 for (int tf : art_toggles)
                     if (f >= tf && f < tf + tn) v.dissolve = float(f - tf) / float(tn);
-                v.fx = render::Fx3d(g.options.art ? fx : 0);
+                static const bool fx_8bit = getenv("AK_FX_8BIT") && atoi(getenv("AK_FX_8BIT")) != 0;
+                v.fx = render::Fx3d(g.options.art || fx_8bit ? fx : 0);
                 if (static const char* ir = getenv("AK_IRIS"); ir) {
                     int f0 = 0, n = 30;
                     float ix = 128, iy = 96;

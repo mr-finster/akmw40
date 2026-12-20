@@ -10,6 +10,11 @@ uniform float uAtlasScale;
 uniform float uClipX;
 uniform float uSpriteFx;
 uniform vec4 uSteady;
+uniform float uFinal;
+uniform float uMegaDrive;
+uniform vec4 uTint;
+uniform vec4 uTintB;
+uniform float uTintMix;
 
 const float DAC[8] = float[8](0.0, 52.0, 87.0, 116.0, 144.0, 172.0, 206.0, 255.0);
 
@@ -240,5 +245,21 @@ void main() {
     }
     if (flashing(c)) c.a = 1.0;
     if (vAlpha > 1.001) c.rgb = mix(c.rgb, c.rgb * vec3(0.3, 0.65, 1.0) + vec3(0.0, 0.12, 0.3), clamp(vAlpha - 1.0, 0.0, 1.0));
+    if (uFinal > 1.5) c = vec4(0.0, 0.0, 0.0, 0.6);
+    else if (uFinal > 0.5) {
+        vec3 col = c.rgb;
+        if (uMegaDrive > 0.5 && max(col.r, max(col.g, col.b)) >= 0.02) {
+            bool tinted = min(col.r, min(col.g, col.b)) < 0.92;
+            vec3 a = colour(levels(clamp(tinted ? mix(col, uTint.rgb, uTint.a) : col, 0.0, 1.0)));
+            if (uTintMix > 0.0) {
+                vec3 b2 = colour(levels(clamp(tinted ? mix(col, uTintB.rgb, uTintB.a) : col, 0.0, 1.0)));
+                ivec2 q = ivec2(mod(floor(vPos), 4.0));
+                int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+                if ((float(bm[q.y * 4 + q.x]) + 0.5) / 16.0 < uTintMix) a = b2;
+            }
+            col = a;
+        }
+        c = vec4(col, 1.0);
+    }
     oColor = c;
 }

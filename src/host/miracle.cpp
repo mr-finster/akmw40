@@ -7722,6 +7722,50 @@ Verdict check_stage(const std::vector<uint8_t>& rom, const Stage& st) {
                  goal_kind == 0x1c ? "Janken" : "rice ball", goal_r, goal_c, goal_c / kCols, far_r, far_c, far_c >= 0 ? far_c / kCols : -1, start_r, start_c);
         v.why += buf;
     }
+    if (!castle && !shaft && !water && m.R >= 12 && m.C >= 16) {
+        const int top = m.R - 12;
+        auto tsol = [&](int px, int py) {
+            if (py < 0) return false;
+            if (py >= 192 || px < 0 || px >= m.C * 16) return true;
+            const int b = m.at(top + py / 16, px / 16);
+            if (b < 0) return true;
+            return ((m.tiles[size_t(b)] >> (((py & 15) >> 3) * 2 + ((px & 15) >> 3))) & 1) != 0;
+        };
+        auto lava = [&](int px, int py) { return py >= 0 && py < 192 && px >= 0 && px < m.C * 16 && deadly(top + py / 16, px / 16); };
+        std::string at;
+        if (std::getenv("AK_RESPAWN_DEBUG")) {
+            fprintf(stderr, "respawn debug: R %d C %d top %d\n", m.R, m.C, top);
+            for (int py = 0; py < 192; py += 8) {
+                fprintf(stderr, "%3d ", py);
+                for (int px = 0; px < 64; px += 8) fputc(tsol(px, py) ? '#' : '.', stderr);
+                fprintf(stderr, "  blocks %d,%d tiles %x\n", m.at(top + py / 16, 1), m.at(top + py / 16, 1) >= 0 ? m.solid[size_t(m.at(top + py / 16, 1))] : -1, m.at(top + py / 16, 1) >= 0 ? m.tiles[size_t(m.at(top + py / 16, 1))] : 0);
+            }
+        }
+        for (int sc = 0; sc + 256 <= m.C * 16; sc += 8) {
+            bool found = false, bad = false;
+            int fx = 0, fy = 0;
+            for (int x0 = 16; x0 < 0x60 && !found; x0 += 8) {
+                const int x = sc + x0;
+                for (int y = 16; y <= 0x90; y += 8) {
+                    bool clear = true;
+                    for (int dy = 0; dy < 24 && clear; dy += 8) clear = !tsol(x, y + dy);
+                    if (!clear) continue;
+                    if (tsol(x, y + 25) && tsol(x + 8, y + 25)) { found = true, fx = x, fy = y; break; }
+                }
+            }
+            if (!found) bad = true;
+            else {
+                for (int dy = 0; dy < 24 && !bad; dy += 8)
+                    for (int dx = 0; dx < 16 && !bad; dx += 8) bad = tsol(fx + dx + (dx ? 7 : 0), fy + dy) || tsol(fx + dx, fy + dy);
+                bad = bad || lava(fx, fy + 25) || lava(fx + 8, fy + 25) || lava(fx, fy + 12) || lava(fx + 15, fy + 12);
+            }
+            if (bad) {
+                v.respawn_bad++;
+                if (v.respawn_bad <= 3) at += " scroll " + std::to_string(sc) + (found ? " (at " + std::to_string(fx) + "," + std::to_string(fy) + ")" : " (none)");
+            }
+        }
+        v.respawn_at = at;
+    }
     if (const char* e = std::getenv("AK_VERIFY_MAP"); e && atoi(e) == 1 + int(!v.ok)) {
         for (int rr = 0; rr < m.R; rr++) {
             for (int cc = 0; cc < m.C; cc++) {

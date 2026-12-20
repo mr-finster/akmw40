@@ -40,6 +40,8 @@ enum : GLenum {
     GL_TEXTURE_COMPARE_FUNC = 0x884D, GL_COMPARE_REF_TO_TEXTURE = 0x884E,
     GL_UNIFORM_BUFFER = 0x8A11, GL_UNIFORM_BLOCK_DATA_SIZE = 0x8A40, GL_READ_FRAMEBUFFER = 0x8CA8, GL_DRAW_FRAMEBUFFER = 0x8CA9,
     GL_DEPTH_COMPONENT32F = 0x8CAC, GL_ONE = 1,
+    GL_TIME_ELAPSED = 0x88BF, GL_QUERY_RESULT = 0x8866, GL_QUERY_RESULT_AVAILABLE = 0x8867, GL_EXTENSIONS = 0x1F03,
+    GL_NUM_EXTENSIONS = 0x821D, GL_GPU_DISJOINT_EXT = 0x8FBB,
 };
 constexpr GLuint GL_INVALID_INDEX = 0xFFFFFFFFu;
 
@@ -122,9 +124,19 @@ constexpr GLuint GL_INVALID_INDEX = 0xFFFFFFFFu;
     X(void, glBlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))                                            \
     X(const GLubyte*, glGetString, (GLenum))
 
+#define AKGL_OPT_FUNCS(X)                                 \
+    X(void, glGenQueries, (GLsizei, GLuint*))             \
+    X(void, glDeleteQueries, (GLsizei, const GLuint*))    \
+    X(void, glBeginQuery, (GLenum, GLuint))               \
+    X(void, glEndQuery, (GLenum))                         \
+    X(void, glGetQueryObjectuiv, (GLuint, GLenum, GLuint*)) \
+    X(const GLubyte*, glGetStringi, (GLenum, GLuint))     \
+    X(void, glGetIntegerv, (GLenum, GLint*))
+
 namespace gl {
 #define AKGL_DECL(ret, name, args) extern ret(AKGL_APIENTRY* name) args;
 AKGL_FUNCS(AKGL_DECL)
+AKGL_OPT_FUNCS(AKGL_DECL)
 #undef AKGL_DECL
 using GetProc = void* (*)(const char* name);
 bool load(GetProc get, const char** missing);

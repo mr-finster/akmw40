@@ -18,6 +18,7 @@ PROGRAMS = {
     "composite": ("quad.vert", "composite.frag"),
     "composite_old": ("quad.vert", "composite_old.frag"),
     "copy": ("quad.vert", "copy.frag"),
+    "figs": ("figs.vert", "figs.frag"),
     "skydist": ("quad.vert", "skydist.frag"),
     "sprite": ("sprite.vert", "sprite.frag"),
     "text": ("text.vert", "text.frag"),

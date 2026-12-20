@@ -95,6 +95,8 @@ struct Verdict {
     std::string walker_at;
     int stray_ends = 0;
     std::string stray_at;
+    int respawn_bad = 0;
+    std::string respawn_at;
 };
 Verdict check_stage(const std::vector<uint8_t>& rom, const Stage& made);
 struct StageDump {

@@ -106,6 +106,11 @@ public:
     virtual void set_keep(bool on) { (void)on; }
     virtual bool keeps() const { return false; }
     virtual void finish() = 0;
+    struct GpuTime {
+        std::vector<float> ms;
+        const char* kind = "";
+    };
+    virtual GpuTime take_gpu_time() { return {}; }
 
     void set1i(const char* n, int v) { uniform(n, &v, 4); }
     void set1f(const char* n, float v) { uniform(n, &v, 4); }

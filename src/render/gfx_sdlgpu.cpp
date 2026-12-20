@@ -43,6 +43,7 @@ public:
     SDLDevice(SDL_GPUDevice* d, SDL_Window* w) : dev_(d), win_(w) {}
     ~SDLDevice() override {
         if (cmd_) end_frame();
+        tm_stop();
         SDL_WaitForGPUIdle(dev_);
         for (SDL_GPUSampler* s : samp_)
             if (s) SDL_ReleaseGPUSampler(dev_, s);
@@ -445,9 +446,25 @@ public:
         }
         acquired_ = false;
         end_copy();
-        if (cmd_) SDL_SubmitGPUCommandBuffer(cmd_);
+        if (cmd_) {
+            if (tm_want()) {
+                const Uint64 t0 = SDL_GetTicksNS();
+                if (SDL_GPUFence* f = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_)) tm_watch(f, t0);
+            } else {
+                SDL_SubmitGPUCommandBuffer(cmd_);
+            }
+        }
         cmd_ = nullptr;
         frame_start_ = true;
+    }
+    GpuTime take_gpu_time() override {
+        GpuTime g;
+        if (!tm_.mu) return g;
+        SDL_LockMutex(tm_.mu);
+        g.kind = "hand-in to done";
+        g.ms.swap(tm_.ms);
+        SDL_UnlockMutex(tm_.mu);
+        return g;
     }
     void set_capture(bool on, int y0, int y1) override { cap_on_ = on, cap_y0_ = y0, cap_y1_ = y1; }
     void set_keep(bool on) override {
@@ -521,6 +538,78 @@ public:
     }
 
 private:
+    struct Tm {
+        SDL_Mutex* mu = nullptr;
+        SDL_Condition* cv = nullptr;
+        SDL_Thread* th = nullptr;
+        SDL_GPUDevice* dev = nullptr;
+        SDL_GPUFence* fence = nullptr;
+        Uint64 t0 = 0;
+        bool watching = false;
+        SDL_AtomicInt quit;
+        std::vector<float> ms;
+    } tm_;
+    unsigned tm_frame_ = 0;
+    static int SDLCALL tm_run(void* p) {
+        Tm* t = static_cast<Tm*>(p);
+        SDL_LockMutex(t->mu);
+        for (;;) {
+            while (!SDL_GetAtomicInt(&t->quit) && !t->watching) SDL_WaitCondition(t->cv, t->mu);
+            if (SDL_GetAtomicInt(&t->quit)) break;
+            SDL_GPUFence* f = t->fence;
+            const Uint64 t0 = t->t0;
+            SDL_UnlockMutex(t->mu);
+            bool ok = false;
+            Uint64 now = 0;
+            for (;;) {
+                ok = SDL_QueryGPUFence(t->dev, f);
+                now = SDL_GetTicksNS();
+                if (ok || now - t0 > 2000000000ull || SDL_GetAtomicInt(&t->quit)) break;
+                SDL_DelayNS(200000);
+            }
+            SDL_LockMutex(t->mu);
+            if (ok && t->ms.size() < 1024) t->ms.push_back(float(double(now - t0) / 1e6));
+            t->watching = false;
+        }
+        SDL_UnlockMutex(t->mu);
+        return 0;
+    }
+    bool tm_want() {
+        static const bool off = getenv("AK_GPU_TIME_OLD") && atoi(getenv("AK_GPU_TIME_OLD")) != 0;
+        if (off || (tm_frame_++ & 7) != 0) return false;
+        if (!tm_.mu) {
+            tm_.mu = SDL_CreateMutex(), tm_.cv = SDL_CreateCondition(), tm_.dev = dev_;
+            SDL_SetAtomicInt(&tm_.quit, 0);
+            if (tm_.mu && tm_.cv) tm_.th = SDL_CreateThread(tm_run, "gpu time", &tm_);
+        }
+        if (!tm_.th) return false;
+        SDL_LockMutex(tm_.mu);
+        const bool busy = tm_.watching;
+        SDL_GPUFence* old = busy ? nullptr : tm_.fence;
+        if (!busy) tm_.fence = nullptr;
+        SDL_UnlockMutex(tm_.mu);
+        if (old) SDL_ReleaseGPUFence(dev_, old);
+        return !busy;
+    }
+    void tm_watch(SDL_GPUFence* f, Uint64 t0) {
+        SDL_LockMutex(tm_.mu);
+        tm_.fence = f, tm_.t0 = t0, tm_.watching = true;
+        SDL_SignalCondition(tm_.cv);
+        SDL_UnlockMutex(tm_.mu);
+    }
+    void tm_stop() {
+        if (tm_.th) {
+            SDL_SetAtomicInt(&tm_.quit, 1);
+            SDL_LockMutex(tm_.mu);
+            SDL_SignalCondition(tm_.cv);
+            SDL_UnlockMutex(tm_.mu);
+            SDL_WaitThread(tm_.th, nullptr);
+            tm_.th = nullptr;
+        }
+        if (tm_.fence) SDL_ReleaseGPUFence(dev_, tm_.fence), tm_.fence = nullptr;
+        if (tm_.cv) SDL_DestroyCondition(tm_.cv), tm_.cv = nullptr;
+        if (tm_.mu) SDL_DestroyMutex(tm_.mu), tm_.mu = nullptr;
+    }
     SDL_GPUDevice* dev_;
     SDL_Window* win_;
     SDL_GPUShaderFormat shader_fmt_ = SDL_GPU_SHADERFORMAT_INVALID;

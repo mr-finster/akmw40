@@ -42,6 +42,7 @@ struct GLPipe : Pipeline {
     bool pending = false, failed = false;
     GLuint vs = 0, fs = 0;
     const gen::Program* pr = nullptr;
+    GLint flip_loc = -2;
     std::string name;
 };
 
@@ -147,15 +148,17 @@ public:
         formats(t->format, internal, fmt, type);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLTex*>(t)->id);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-        std::vector<uint32_t> swapped;
         if (t->format == Format::BGRA8 && data) {
-            swapped.resize(size_t(w) * h);
+            std::vector<uint32_t>& swapped = swap_buf_;
+            if (swapped.size() < size_t(w) * h) swapped.resize(size_t(w) * h);
+            uint32_t* dst = swapped.data();
             for (int r = 0; r < h; r++) {
                 const uint32_t* src = static_cast<const uint32_t*>(data) + size_t(r) * row_pixels;
                 for (int c = 0; c < w; c++) {
                     const uint32_t p = src[c];
-                    swapped[size_t(r) * w + c] = (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16);
+                    dst[c] = (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16);
                 }
+                dst += w;
             }
             data = swapped.data(), row_pixels = w;
         }
@@ -187,7 +190,18 @@ public:
             return nullptr;
         }
         const bool bg = parallel_compile();
-        GLuint v = compile(GL_VERTEX_SHADER, pr->vs->glsl, d.program, err, !bg);
+        std::string vs_text = pr->vs->glsl;
+        bool flips = false;
+        if (d.to_window) {
+            static const char kFlip[] = "gl_Position.y = -gl_Position.y;";
+            const size_t at = vs_text.rfind(kFlip), eol = vs_text.find('\n');
+            if (at != std::string::npos && eol != std::string::npos && eol < at) {
+                vs_text.replace(at, sizeof kFlip - 1, "gl_Position.y *= akFlipY;");
+                vs_text.insert(eol + 1, "uniform float akFlipY;\n");
+                flips = true;
+            }
+        }
+        GLuint v = compile(GL_VERTEX_SHADER, vs_text.c_str(), d.program, err, !bg);
         if (!v) return nullptr;
         std::string fs_text = pr->fs->glsl;
         if (const char* dd = getenv("AK_GL_FS_DUMP")) {
@@ -212,6 +226,7 @@ public:
         p->pr = pr;
         p->name = d.program;
         p->d.program = p->name.c_str();
+        p->flip_loc = flips ? -1 : -2;
         p->prog = glCreateProgram();
         glAttachShader(p->prog, v);
         glAttachShader(p->prog, f);
@@ -334,6 +349,13 @@ public:
 
     Texture* begin_frame(int* w, int* h) override {
         if (!w || !h || *w <= 0 || *h <= 0) return nullptr;
+        static const bool direct_old = getenv("AK_GL_DIRECT_OLD") && atoi(getenv("AK_GL_DIRECT_OLD")) != 0;
+        direct_ = !direct_old && !keep_;
+        tq_begin();
+        if (direct_) {
+            back_.id = 0, back_.w = *w, back_.h = *h, back_.format = Format::RGBA8;
+            return &back_;
+        }
         if (!window_ || window_->w != *w || window_->h != *h) {
             if (window_) destroy(window_);
             window_ = static_cast<GLTex*>(texture(*w, *h, Format::RGBA8, kTarget | kSampled, Filter::Nearest, false));
@@ -342,7 +364,9 @@ public:
     }
     void begin_pass(Texture* color, Texture* depth, const float* clear_color, bool clear_depth) override {
         const GLuint c = color ? static_cast<GLTex*>(color)->id : 0, dd = depth ? static_cast<GLTex*>(depth)->id : 0;
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo(c, dd));
+        to_back_ = color == &back_;
+        target_h_ = color ? color->h : 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, to_back_ ? 0 : fbo(c, dd));
         Texture* t = color ? color : depth;
         glViewport(0, 0, t->w, t->h);
         glDisable(GL_SCISSOR_TEST);
@@ -358,7 +382,7 @@ public:
         }
         if (mask) glClear(mask);
     }
-    void viewport(int x, int y, int w, int h) override { glViewport(x, y, w, h); }
+    void viewport(int x, int y, int w, int h) override { glViewport(x, to_back_ ? target_h_ - y - h : y, w, h); }
     void bind(Pipeline* p) override {
         cur_ = static_cast<GLPipe*>(p);
         if (cur_->pending) {
@@ -408,6 +432,10 @@ public:
     void vertices(Buffer* b, int slot) override { vb_[slot] = static_cast<GLBuf*>(b); }
     void draw(uint32_t count, uint32_t first) override {
         if (!cur_ || !count) return;
+        if (cur_->flip_loc != -2) {
+            if (cur_->flip_loc == -1) cur_->flip_loc = glGetUniformLocation(cur_->prog, "akFlipY");
+            if (cur_->flip_loc >= 0) glUniform1f(cur_->flip_loc, to_back_ ? 1.0f : -1.0f);
+        }
         for (int s = 0; s < 2; s++) {
             Block& b = cur_->blk[s];
             if (!b.ubo) continue;
@@ -436,7 +464,29 @@ public:
     }
     void end_pass() override {}
     void end_frame() override {
-        if (!window_) return;
+        if (direct_) {
+            if (cap_on_) {
+                const int y0 = std::clamp(cap_y0_, 0, back_.h), y1 = std::clamp(cap_y1_, y0, back_.h), n = y1 - y0;
+                std::vector<uint32_t> px(size_t(back_.w) * size_t(n)), row(size_t(back_.w));
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glPixelStorei(GL_PACK_ALIGNMENT, 4);
+                if (n > 0) glReadPixels(0, back_.h - y1, back_.w, n, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                for (int y = 0; y < n / 2; y++) {
+                    uint32_t* a = px.data() + size_t(y) * back_.w;
+                    uint32_t* b = px.data() + size_t(n - 1 - y) * back_.w;
+                    memcpy(row.data(), a, size_t(back_.w) * 4), memcpy(a, b, size_t(back_.w) * 4), memcpy(b, row.data(), size_t(back_.w) * 4);
+                }
+                cap_.push_back(std::move(px));
+                cap_w_ = back_.w, cap_h_ = n;
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            tq_end();
+            return;
+        }
+        if (!window_) {
+            tq_end();
+            return;
+        }
         if (cap_on_) {
             const int y0 = std::clamp(cap_y0_, 0, window_->h), y1 = std::clamp(cap_y1_, y0, window_->h);
             std::vector<uint32_t> px(size_t(window_->w) * size_t(y1 - y0));
@@ -450,12 +500,29 @@ public:
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glBlitFramebuffer(0, 0, window_->w, window_->h, 0, window_->h, window_->w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        tq_end();
+    }
+    GpuTime take_gpu_time() override {
+        GpuTime g;
+        if (tq_state_ != 1) return g;
+        g.kind = "its time";
+        g.ms.swap(tq_ms_);
+        return g;
     }
     bool read(Texture* t, std::vector<uint32_t>& rgba) override {
         rgba.assign(size_t(t->w) * t->h, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo(static_cast<GLTex*>(t)->id, 0));
+        const bool back = t == &back_;
+        glBindFramebuffer(GL_FRAMEBUFFER, back ? 0 : fbo(static_cast<GLTex*>(t)->id, 0));
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        if (back) {
+            std::vector<uint32_t> row(size_t(t->w));
+            for (int y = 0; y < t->h / 2; y++) {
+                uint32_t* a = rgba.data() + size_t(y) * t->w;
+                uint32_t* b = rgba.data() + size_t(t->h - 1 - y) * t->w;
+                memcpy(row.data(), a, size_t(t->w) * 4), memcpy(a, b, size_t(t->w) * 4), memcpy(b, row.data(), size_t(t->w) * 4);
+            }
+        }
         return glGetError() == GL_NO_ERROR;
     }
     void finish() override {
@@ -466,7 +533,8 @@ public:
         glFinish();
 #endif
     }
-    bool keeps() const override { return window_ != nullptr; }
+    void set_keep(bool on) override { keep_ = on; }
+    bool keeps() const override { return window_ != nullptr && !direct_; }
     void set_capture(bool on, int y0, int y1) override { cap_on_ = on, cap_y0_ = y0, cap_y1_ = y1; }
     bool captured(std::vector<std::vector<uint32_t>>& pics, int* w, int* h) override {
         pics = std::move(cap_);
@@ -477,6 +545,74 @@ public:
     }
 
 private:
+    std::vector<uint32_t> swap_buf_;
+    int tq_state_ = -1;
+    bool tq_es_ = false;
+    GLuint tq_[4] = {};
+    bool tq_busy_[4] = {}, tq_skip_[4] = {};
+    int tq_cur_ = -1;
+    std::vector<float> tq_ms_;
+    void tq_init() {
+        tq_state_ = 0;
+        if (getenv("AK_GPU_TIME_OLD") && atoi(getenv("AK_GPU_TIME_OLD")) != 0) return;
+        if (!glGenQueries || !glBeginQuery || !glEndQuery || !glGetQueryObjectuiv) return;
+        const GLubyte* ver = glGetString(GL_VERSION);
+        const std::string v = ver ? reinterpret_cast<const char*>(ver) : "";
+        tq_es_ = v.find("OpenGL ES") != std::string::npos || v.find("WebGL") != std::string::npos;
+        if (tq_es_) {
+            bool have = false;
+            GLint n = 0;
+            if (glGetIntegerv && glGetStringi) {
+                glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+                for (GLint i = 0; i < n && !have; i++) {
+                    const GLubyte* e = glGetStringi(GL_EXTENSIONS, GLuint(i));
+                    have = e && strstr(reinterpret_cast<const char*>(e), "EXT_disjoint_timer_query") != nullptr;
+                }
+            }
+            while (glGetError() != GL_NO_ERROR) {}
+            if (!have) return;
+        }
+        while (glGetError() != GL_NO_ERROR) {}
+        glGenQueries(4, tq_);
+        if (glGetError() != GL_NO_ERROR || !tq_[0]) return;
+        glBeginQuery(GL_TIME_ELAPSED, tq_[0]);
+        glEndQuery(GL_TIME_ELAPSED);
+        if (glGetError() != GL_NO_ERROR) {
+            while (glGetError() != GL_NO_ERROR) {}
+            if (glDeleteQueries) glDeleteQueries(4, tq_);
+            return;
+        }
+        tq_busy_[0] = true, tq_skip_[0] = true;
+        tq_state_ = 1;
+    }
+    void tq_begin() {
+        if (tq_state_ < 0) tq_init();
+        if (tq_state_ != 1) return;
+        if (tq_cur_ >= 0) tq_end();
+        for (int i = 0; i < 4; i++) {
+            if (!tq_busy_[i]) continue;
+            GLuint done = 0;
+            glGetQueryObjectuiv(tq_[i], GL_QUERY_RESULT_AVAILABLE, &done);
+            if (!done) continue;
+            GLuint ns = 0;
+            glGetQueryObjectuiv(tq_[i], GL_QUERY_RESULT, &ns);
+            tq_busy_[i] = false;
+            const bool skip = tq_skip_[i];
+            tq_skip_[i] = false;
+            GLint disjoint = 0;
+            if (tq_es_ && glGetIntegerv) glGetIntegerv(GL_GPU_DISJOINT_EXT, &disjoint);
+            if (disjoint || skip) continue;
+            if (tq_ms_.size() < 1024) tq_ms_.push_back(float(double(ns) / 1e6));
+        }
+        for (int i = 0; i < 4 && tq_cur_ < 0; i++)
+            if (!tq_busy_[i]) tq_cur_ = i;
+        if (tq_cur_ >= 0) glBeginQuery(GL_TIME_ELAPSED, tq_[tq_cur_]);
+    }
+    void tq_end() {
+        if (tq_cur_ < 0) return;
+        glEndQuery(GL_TIME_ELAPSED);
+        tq_busy_[tq_cur_] = true, tq_cur_ = -1;
+    }
     bool cap_on_ = false;
     int cap_y0_ = 0, cap_y1_ = 0, cap_w_ = 0, cap_h_ = 0;
     std::vector<std::vector<uint32_t>> cap_;
@@ -484,6 +620,9 @@ private:
     GLPipe* cur_ = nullptr;
     GLBuf* vb_[2] = {};
     GLTex* window_ = nullptr;
+    GLTex back_;
+    bool direct_ = false, keep_ = false, to_back_ = false;
+    int target_h_ = 0;
     std::map<std::pair<GLuint, GLuint>, GLuint> fbos_;
     GLuint fbo(GLuint color, GLuint depth) {
         auto it = fbos_.find({color, depth});

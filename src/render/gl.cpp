@@ -3,6 +3,7 @@
 namespace gl {
 #define AKGL_DEF(ret, name, args) ret(AKGL_APIENTRY* name) args = nullptr;
 AKGL_FUNCS(AKGL_DEF)
+AKGL_OPT_FUNCS(AKGL_DEF)
 #undef AKGL_DEF
 
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -31,6 +32,9 @@ bool load(GetProc get, const char** missing) {
     }
     AKGL_FUNCS(AKGL_LOAD)
 #undef AKGL_LOAD
+#define AKGL_LOAD_OPT(ret, name, args) name = reinterpret_cast<ret(AKGL_APIENTRY*) args>(get(#name));
+    AKGL_OPT_FUNCS(AKGL_LOAD_OPT)
+#undef AKGL_LOAD_OPT
     return true;
 }
 }

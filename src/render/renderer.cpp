@@ -114,6 +114,8 @@ bool Renderer::init(gfx::Device* dev, std::string* err) {
     dev->upload(quad_vb_, quad, sizeof quad);
     spr_vb_ = dev->buffer(0);
     raw_vb_ = dev->buffer(0);
+    figs_vb_ = dev->buffer(0);
+    figs_win_vb_ = dev->buffer(0);
     post_vb_ = dev->buffer(0);
     text_vb_ = dev->buffer(0);
     const float pv[] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0};
@@ -200,7 +202,9 @@ void Renderer::shutdown() {
     bd_cache_.clear(), bd_tex_ = nullptr, bd_n_ = 0, bd_ = bd_above_ = bd_below_ = nullptr;
     sent_canvas_.clear(), sent_canvas_hi_.clear(), sent_atlas_.clear(), sent_atlas_hi_.clear();
     orig_px_.clear(), orig_dirty_ = false;
-    for (gfx::Buffer* b : {quad_vb_, spr_vb_, raw_vb_, post_vb_, text_vb_}) dev_->destroy(b);
+    for (gfx::Buffer* b : {quad_vb_, spr_vb_, raw_vb_, post_vb_, text_vb_, figs_vb_, figs_win_vb_}) dev_->destroy(b);
+    dev_->destroy(figs_), figs_ = nullptr;
+    dev_->destroy(figs_pipe_), figs_pipe_ = nullptr;
     for (gfx::Pipeline* p : {composite_, sprites_, copy_, text_, skydist_, composite_old_}) dev_->destroy(p);
     composite_old_ = nullptr;
     for (gfx::Pipeline* p : posts_) dev_->destroy(p);
@@ -337,6 +341,14 @@ bool Renderer::make_art(std::string* err) {
     d.stride[0] = 28;
     d.attrs = {{"aPos", Attr::F2, 0}, {"aUV", Attr::F2, 8}, {"aAlpha", Attr::F1, 16}, {"aBase", Attr::F2, 20}};
     if (!(sprites_ = dev_->pipeline(d, err))) return false;
+    d = {};
+    d.program = "figs";
+    d.stride[0] = 16;
+    d.attrs = {{"aPos", Attr::F2, 0}, {"aUV", Attr::F2, 8}};
+    d.blend = true;
+    d.to_window = true;
+    std::string figs_err;
+    if (!(figs_pipe_ = dev_->pipeline(d, &figs_err))) fprintf(stderr, "graphics: the figures' own pass not made, drawn in the scene: %s\n", figs_err.c_str());
     return true;
 }
 
@@ -575,7 +587,18 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
         const int k = int(std::lround(oh / 192));
         if (k >= 1 && k <= 8 && int64_t(eye_w(k)) * (sbs ? 2 : 1) * 192 * k <= kMaxScenePx) s = k;
     }
-    const int one_w = eye_w(s), sh = 192 * s;
+    static const bool grid_old = getenv("AK_SCENE_GRID_OLD") && atoi(getenv("AK_SCENE_GRID_OLD")) != 0;
+    const bool on_grid = !grid_old && !sbs;
+    const float scene_x = on_grid ? std::floor(view_x * float(s) + 1e-3f) / float(s) : view_x;
+    static const bool pad_old = getenv("AK_SCENE_PAD_OLD") && atoi(getenv("AK_SCENE_PAD_OLD")) != 0;
+    static const bool fitpx_env = getenv("AK_SCENE_FIT_PX_OLD") && atoi(getenv("AK_SCENE_FIT_PX_OLD")) != 0;
+    static const bool int_fit_old = getenv("AK_INT_FIT_OLD") && atoi(getenv("AK_INT_FIT_OLD")) != 0;
+    const bool fitpx_old = fitpx_env || (v.integer_scale && !int_fit_old);
+    const bool fit_can = enh && !fitpx_old && post_ == 0 && (v.fx == Fx3d::Off || v.fx == Fx3d::Diorama) && !(v.wipe < 1);
+    const bool pad = on_grid && !pad_old && fit_can && view_x - scene_x > 1e-4f;
+    const int one_w = eye_w(s) + (pad ? 1 : 0), sh = 192 * s;
+    const float draw_w = pad ? float(one_w) / float(s) : view_w;
+    scene_span_ = view_w / draw_w;
     scene_scale_used = s, scene_w = sbs ? one_w * 2 : one_w, scene_h = sh;
     ensure_targets(sbs ? one_w * 2 : one_w, sh, one_w, sh);
     if (!scene_ || !spr_) {
@@ -633,7 +656,41 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
     }
 
     static const bool motion_log = getenv("AK_MOTION_LOG") != nullptr;
-    const SceneKey key{frame_gen_, enh, sbs, view_w, one_w, sh, v.t, int(v.fx), v.strength, v.sub_px, scene_};
+    static const char* sub_env0 = getenv("AK_SUBPX");
+    fit_x_ = fit_y_ = 0, fit_rows_ = false, fit_ref_ = frame_.line_dx[kVMargin + 96];
+    if (fit_can) {
+        const bool sub0 = sub_env0 ? atoi(sub_env0) != 0 : v.sub_px;
+        const float sx0 = sub0 ? frame_.sub_x : 0, sdx0 = sub0 ? frame_.sub_dx : 0, lag0 = 1 - v.t;
+        const float* ld = frame_.line_dx + kVMargin;
+        float ref = ld[96];
+        fit_ref_ = ref;
+        {
+            int best = 0;
+            for (int i = 0; i < 192; i += 8) {
+                int n = 0;
+                for (int j = 0; j < 192; j++) n += ld[j] == ld[i];
+                if (n > best) best = n, ref = ld[i];
+            }
+            fit_rows_ = best == 192;
+        }
+        const double ox = double(scene_x) - double(frame_.shake_x) + double(kMargin) - double(sx0) + double(lag0) * (double(ref) + double(sdx0));
+        const double oy = -double(frame_.shake_y) + double(kVMargin) + double(lag0) * double(frame_.dy);
+        fit_x_ = float(std::round(ox * s) / s - ox), fit_y_ = float(std::round(oy * s) / s - oy);
+        if (std::fabs(fit_x_) < 1e-6f) fit_x_ = 0;
+        if (std::fabs(fit_y_) < 1e-6f) fit_y_ = 0;
+    }
+    const bool fit_on = fit_can;
+    static const bool figs_old = getenv("AK_FIGS_WINDOW_OLD") && atoi(getenv("AK_FIGS_WINDOW_OLD")) != 0;
+    bool figs_on = fit_on && !figs_old && figs_pipe_ && !composite_old_ && !v.snap && !v.snap_black && !(v.dissolve < 1) &&
+                   !(v.iris >= 0) && !(frame_.black > 0) && dev_->ready(figs_pipe_);
+    if (figs_on && (!figs_ || figs_->w != spr_->w || figs_->h != spr_->h)) {
+        dev_->destroy(figs_);
+        figs_ = dev_->texture(spr_->w, spr_->h, gfx::Format::RGBA8, gfx::kTarget | gfx::kSampled, gfx::Filter::Linear);
+        if (!figs_) figs_on = false;
+        scene_kept_ = false;
+    }
+    show_x_ = fit_on ? fit_x_ + (scene_x - view_x) : 0.0f, show_y_ = fit_on ? fit_y_ : 0.0f;
+    const SceneKey key{frame_gen_, enh, sbs, view_w, one_w, sh, v.t, int(v.fx), v.strength, v.sub_px, scene_, fit_x_, fit_y_, figs_on};
     const bool reuse = scene_kept_ && key == scene_key_ && !(enh && v.wipe < 1 && !sbs) && !motion_log;
     scene_key_ = key;
     if (reuse) {
@@ -645,20 +702,22 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
         static const bool no_sprite_fx = getenv("AK_NO_SPRITE_FX") != nullptr;
         const bool sprite_fx = frame_.megadrive && !no_sprite_fx;
         const bool raw_now = sprite_fx && raw_dirty_;
-        std::vector<float> vb, raw;
+        std::vector<float> vb, raw, cast, figs, win;
+        figs_win_n_ = 0;
+        const float fvx = scene_x - float(frame_.shake_x), fvy = -float(frame_.shake_y);
         vb.reserve(frame_.sprites.size() * 2 * 42);
         if (raw_now) raw.reserve(frame_.sprites.size() * 2 * 42);
         const float lag = 1 - v.t;
         float spr_cells[36] = {};
         {
             uint32_t rows[12][3] = {};
-            const float ox = view_x - float(frame_.shake_x), oy = -float(frame_.shake_y);
-            const float reach = 3.0f * std::fabs(v.strength), m = 2.0f + 1.5f * std::fabs(v.strength);
+            const float ox = scene_x - float(frame_.shake_x), oy = -float(frame_.shake_y);
+            const float reach = 3.0f * std::fabs(v.strength), m = 2.5f + 1.5f * std::fabs(v.strength);
             auto cell = [](float v, float size, int last) { return std::clamp(int(std::floor(std::clamp(v, 0.0f, size) / 16.0f)), 0, last); };
             for (const Sprite& sp : frame_.sprites) {
                 const float ex = sub ? (sp.alex ? frame_.alex_x : frame_.sub_x) : 0, edx = sub ? (sp.alex ? frame_.alex_dx : frame_.sub_dx) : 0;
                 const float x = sp.x + ex - lag * (sp.dx + edx) - ox, y = sp.y - lag * sp.dy - oy;
-                const int c0 = cell(x - reach - m, view_w, 42), c1 = cell(x + 8 + reach + m, view_w, 42);
+                const int c0 = cell(x - reach - m, draw_w, 42), c1 = cell(x + 8 + reach + m, draw_w, 42);
                 const int r0 = cell(y - reach - m, 192, 11), r1 = cell(y + (sp.tall ? 16 : 8) + std::max(reach, 2.0f) + m, 192, 11);
                 for (int r = r0; r <= r1; r++)
                     for (int c = c0; c <= c1; c++) rows[r][c / 16] |= 1u << (c % 16);
@@ -666,10 +725,16 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
             for (int r = 0; r < 12; r++)
                 for (int k = 0; k < 3; k++) spr_cells[r * 3 + k] = float(rows[r][k]);
         }
+        static const bool figs_order_old = getenv("AK_FIGS_ORDER_OLD") && atoi(getenv("AK_FIGS_ORDER_OLD")) != 0;
+        struct WinRect { float x0, y0, x1, y1; };
+        std::vector<WinRect> win_at;
         for (auto it = frame_.sprites.rbegin(); it != frame_.sprites.rend(); ++it) {
             const Sprite& sp = *it;
             const float ex = sub ? (sp.alex ? frame_.alex_x : frame_.sub_x) : 0, edx = sub ? (sp.alex ? frame_.alex_dx : frame_.sub_dx) : 0;
-            const float x = sp.x + ex - lag * (sp.dx + edx), y = sp.y - lag * sp.dy;
+            float x = sp.x + ex - lag * (sp.dx + edx), y = sp.y - lag * sp.dy;
+            if (on_grid && !figs_on)
+                x = std::round((x - fit_x_ - fvx) * float(s)) / float(s) + fit_x_ + fvx,
+                y = std::round((y - fit_y_ - fvy) * float(s)) / float(s) + fit_y_ + fvy;
             for (int half = 0; half < (sp.tall ? 2 : 1); half++) {
                 const int tile = (sp.tile + half) & 255;
                 const float u = float((tile & 15) * 8), w = float((tile >> 4) * 8);
@@ -683,7 +748,27 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
                 const float q[] = {x,     y0,     u0, w0, a, qx, by, x + 8, y0,     u1, w0, a, qx, by,
                                    x,     y0 + 8, u0, w1, a, qx, by, x + 8, y0,     u1, w0, a, qx, by,
                                    x + 8, y0 + 8, u1, w1, a, qx, by, x,     y0 + 8, u0, w1, a, qx, by};
-                vb.insert(vb.end(), q, q + 42);
+                const float gx = (x - fit_x_ - fvx) * float(s), gy = (y0 - fit_y_ - fvy) * float(s);
+                const float ax = std::round(gx), ay = std::round(gy);
+                bool to_win = figs_on && (std::fabs(gx - ax) > 1e-3f || std::fabs(gy - ay) > 1e-3f);
+                if (figs_on && !to_win && !figs_order_old)
+                    for (const WinRect& r : win_at)
+                        if (x < r.x1 && x + 8 > r.x0 && y0 < r.y1 && y0 + 8 > r.y0) { to_win = true; break; }
+                if (to_win) {
+                    win_at.push_back({x - 1.0f / float(s), y0 - 1.0f / float(s), x + 8 + 1.0f / float(s), y0 + 8 + 1.0f / float(s)});
+                    cast.insert(cast.end(), q, q + 42);
+                    const float fx0 = fvx + ax / float(s), fy0 = fvy + ay / float(s);
+                    const float fq[] = {fx0,     fy0,     u0, w0, a, qx, by, fx0 + 8, fy0,     u1, w0, a, qx, by,
+                                        fx0,     fy0 + 8, u0, w1, a, qx, by, fx0 + 8, fy0,     u1, w0, a, qx, by,
+                                        fx0 + 8, fy0 + 8, u1, w1, a, qx, by, fx0,     fy0 + 8, u0, w1, a, qx, by};
+                    figs.insert(figs.end(), fq, fq + 42);
+                    const float pd = 1.0f / float(s), X0 = x - pd, X1 = x + 8 + pd, Y0 = y0 - pd, Y1 = y0 + 8 + pd;
+                    const float U0 = ax - 1, U1 = ax + 8 * float(s) + 1, V0 = ay - 1, V1 = ay + 8 * float(s) + 1;
+                    const float wq[] = {X0, Y0, U0, V0, X1, Y0, U1, V0, X0, Y1, U0, V1, X1, Y0, U1, V0, X1, Y1, U1, V1, X0, Y1, U0, V1};
+                    win.insert(win.end(), wq, wq + 24);
+                } else {
+                    vb.insert(vb.end(), q, q + 42);
+                }
                 const float rx = float(sp.x), ry = float(sp.y + half * 8);
                 const float r[] = {rx,     ry,     u,     w,     1, bx, by, rx + 8, ry,     u + 8, w,     1, bx, by,
                                    rx,     ry + 8, u,     w + 8, 1, bx, by, rx + 8, ry,     u + 8, w,     1, bx, by,
@@ -691,7 +776,13 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
                 if (raw_now) raw.insert(raw.end(), r, r + 42);
             }
         }
+        const uint32_t cast_n = uint32_t(cast.size() / 7);
+        if (cast_n) vb.insert(vb.begin(), cast.begin(), cast.end());
         if (!vb.empty()) dev_->upload(spr_vb_, vb.data(), vb.size() * sizeof(float));
+        if (cast_n) {
+            dev_->upload(figs_vb_, figs.data(), figs.size() * sizeof(float));
+            dev_->upload(figs_win_vb_, win.data(), win.size() * sizeof(float));
+        }
         if (raw_now && !raw.empty()) dev_->upload(raw_vb_, raw.data(), raw.size() * sizeof(float));
         if (raw_now) {
             raw_dirty_ = false;
@@ -706,6 +797,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
                 dev_->set1f("uAtlasScale", 1.0f);
                 dev_->set1f("uSpriteFx", 0.0f);
                 dev_->set4f("uSteady", 0, 0, 0, 0);
+                dev_->set1f("uFinal", 0.0f);
                 dev_->vertices(raw_vb_);
                 dev_->draw(uint32_t(raw.size() / 7));
             }
@@ -716,7 +808,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
         dev_->begin_pass(spr_, nullptr, kClear, false);
         if (!vb.empty()) {
             dev_->bind(sprites_);
-            dev_->set4f("uView", view_x - float(frame_.shake_x), -float(frame_.shake_y), view_w, 192);
+            dev_->set4f("uView", scene_x - float(frame_.shake_x) + fit_x_, -float(frame_.shake_y) + fit_y_, draw_w, 192);
             dev_->set1f("uClipX", float(frame_.sprite_clip_x));
             dev_->sampler("uAtlas", art_scale_ == 2 ? atlas_hi_ : atlas_);
             dev_->sampler("uRaw", sprite_fx ? spr_raw_ : atlas_);
@@ -728,10 +820,41 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
                             st ? 1.0f : 0.0f);
             }
             dev_->vertices(spr_vb_);
-            dev_->draw(uint32_t(vb.size() / 7));
+            if (cast_n) {
+                dev_->set1f("uFinal", 2.0f);
+                dev_->draw(cast_n);
+            }
+            dev_->set1f("uFinal", 0.0f);
+            if (vb.size() / 7 > cast_n) dev_->draw(uint32_t(vb.size() / 7) - cast_n, cast_n);
         }
         dev_->end_pass();
-        pass_end(dev_, 1, double(spr_->w) * spr_->h);
+        if (cast_n && figs_) {
+            dev_->begin_pass(figs_, nullptr, kClear, false);
+            dev_->bind(sprites_);
+            dev_->set4f("uView", fvx, fvy, draw_w, 192);
+            dev_->set1f("uClipX", float(frame_.sprite_clip_x));
+            dev_->sampler("uAtlas", art_scale_ == 2 ? atlas_hi_ : atlas_);
+            dev_->sampler("uRaw", sprite_fx ? spr_raw_ : atlas_);
+            dev_->set1f("uAtlasScale", float(art_scale_));
+            dev_->set1f("uSpriteFx", sprite_fx ? 1.0f : 0.0f);
+            {
+                const uint32_t st = frame_.flash_steady;
+                dev_->set4f("uSteady", float((st >> 16) & 255) / 255.f, float((st >> 8) & 255) / 255.f, float(st & 255) / 255.f,
+                            st ? 1.0f : 0.0f);
+            }
+            dev_->set1f("uFinal", 1.0f);
+            dev_->set1f("uMegaDrive", frame_.art_scale > 0 && frame_.megadrive ? 1.0f : 0.0f);
+            dev_->set4f("uTint", frame_.tint_from[0], frame_.tint_from[1], frame_.tint_from[2], frame_.tint_from[3]);
+            dev_->set4f("uTintB", frame_.tint_to[0], frame_.tint_to[1], frame_.tint_to[2], frame_.tint_to[3]);
+            dev_->set1f("uTintMix", frame_.tint_mix);
+            dev_->vertices(figs_vb_);
+            dev_->draw(cast_n);
+            dev_->end_pass();
+            figs_win_n_ = uint32_t(win.size() / 4);
+            figs_view_[0] = view_x - float(frame_.shake_x), figs_view_[1] = fvy, figs_view_[2] = view_w, figs_view_[3] = 192;
+            figs_at_[0] = float(kMargin) - sx + lag * (fit_ref_ + sdx), figs_at_[1] = float(kVMargin) + lag * frame_.dy;
+        }
+        pass_end(dev_, 1, double(spr_->w) * spr_->h * (cast_n && figs_ ? 2 : 1));
         if (static const char* dump = getenv("AK_DUMP_SPR"); dump) {
             std::vector<uint32_t> px;
             if (dev_->read(spr_, px)) {
@@ -774,7 +897,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
             dev_->set1i("uBdN", bd_n_);
             dev_->set1f("uBdVertical", !frame_.bd_vertical ? -1e6f
                                        : frame_.side_row >= 1 << 19 ? 1e6f
-                                       : float(frame_.side_row * 8 - frame_.cam_y) + (1 - v.t) * frame_.cam_dy);
+                                       : float(frame_.side_row * 8 - frame_.cam_y) + (1 - v.t) * frame_.cam_dy - fit_y_);
             dev_->uniform("uBdLayer", bd_layer_, sizeof bd_layer_);
             dev_->uniform("uBdMove", bd_move_, sizeof bd_move_);
             const double now = double(frame_.number) + double(v.t);
@@ -790,17 +913,21 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
                     double ox = now * double(D[0]) - pan_base * double(bd_move_[i * 4]), oy = now * double(D[1]);
                     if (L[1] > 0) ox = std::fmod(ox, double(L[1]));
                     if ((flags & 2) && !(flags & 1) && !(flags & 16) && L[2] > 0) oy = std::fmod(oy, double(L[2]));
-                    drift[i * 4] = float(ox), drift[i * 4 + 1] = float(oy);
+                    drift[i * 4] = float(ox - double(fit_x_)), drift[i * 4 + 1] = float(oy - double(fit_y_));
                     const float mx = bd_move_[i * 4];
                     drift[i * 4 + 2] = (mx != 0 && (frame_.cam_dx - sdx) != 0) || D[0] != 0 ? 1.0f : 0.0f;
                     drift[i * 4 + 3] = (bd_move_[i * 4 + 1] != 0 && frame_.cam_dy != 0) || D[1] != 0 ? 1.0f : 0.0f;
+                    static const bool tie_old = getenv("AK_BD_TIE_OLD") && atoi(getenv("AK_BD_TIE_OLD")) != 0;
+                    if (!tie_old && drift[i * 4 + 2] == 0) drift[i * 4] -= 1.0f / 256.0f;
+                    if (!tie_old && drift[i * 4 + 3] == 0) drift[i * 4 + 1] -= 1.0f / 256.0f;
                 }
                 dev_->uniform("uBdDrift", drift, sizeof drift);
             }
             static const bool cover_old = shimmer_old("AK_BD_COVER_OLD");
             static const bool canvas_old = shimmer_old("AK_CANVAS_COVER_OLD");
-            dev_->set4f("uPhase", float(std::fmod(now * 0.12, 6.283185307179586)), cover_old && canvas_old ? 0.0f : view_w / float(one_w),
-                        canvas_old ? 0.0f : 1.0f, cover_old ? 0.0f : 1.0f);
+            const bool fitted = !fitpx_old && post_ == 0 && fit_rows_ && (v.fx == Fx3d::Off || v.fx == Fx3d::Diorama) && !(v.wipe < 1);
+            dev_->set4f("uPhase", float(std::fmod(now * 0.12, 6.283185307179586)), cover_old && canvas_old ? 0.0f : draw_w / float(one_w),
+                        canvas_old || fitted ? 0.0f : 1.0f, cover_old ? 0.0f : 1.0f);
             auto rgbf = [&](uint32_t c, const char* name) {
                 dev_->set3f(name, ((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f);
             };
@@ -814,7 +941,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
             dev_->set1f("uWxDensity", wxb ? wxb->fx_density : 0.0f);
             dev_->set1f("uField", bd_ ? bd_->field : 1.0f);
             dev_->set4f("uWaterTint", 0, 0, 0, 0);
-            dev_->set1f("uWaterY", frame_.megadrive ? float(frame_.water_y) : 1e6f);
+            dev_->set1f("uWaterY", frame_.megadrive ? float(frame_.water_y) - (frame_.water_y < 4096 ? fit_y_ : 0.0f) : 1e6f);
             dev_->set4f("uBolt", frame_.bolt[0], frame_.bolt[1], frame_.bolt[2],
                         frame_.megadrive ? float(frame_.bolt_layer) : -1.0f);
             rgbf(wxb ? wxb->fx_a : 0, "uWxA");
@@ -832,7 +959,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
                 float lt[8], ls[8], lh[8];
                 for (int i = 0; i < 2; i++) {
                     const Frame::Light& L = frame_.light[i];
-                    lt[i * 4] = L.x, lt[i * 4 + 1] = L.y, lt[i * 4 + 2] = L.rx, lt[i * 4 + 3] = L.ry;
+                    lt[i * 4] = L.x - fit_x_, lt[i * 4 + 1] = L.y - fit_y_, lt[i * 4 + 2] = L.rx, lt[i * 4 + 3] = L.ry;
                     ls[i * 4] = L.step[0], ls[i * 4 + 1] = L.step[1], ls[i * 4 + 2] = L.step[2], ls[i * 4 + 3] = L.rings;
                     lh[i * 4] = L.tiles, lh[i * 4 + 1] = lh[i * 4 + 2] = lh[i * 4 + 3] = 0;
                 }
@@ -843,8 +970,8 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
             dev_->set1f("uVignette", frame_.vignette);
             dev_->set1f("uMegaDrive", frame_.art_scale > 0 && frame_.megadrive ? 1.0f : 0.0f);
             dev_->set2f("uBdCam", bd_x - sx - (1 - v.t) * (frame_.cam_dx - sdx), frame_.bd_up + (1 - v.t) * frame_.cam_dy);
-            dev_->set4f("uView", view_x - float(frame_.shake_x), -float(frame_.shake_y), view_w, 192);
-            dev_->set2f("uOrigin", float(kMargin) - sx, float(kVMargin));
+            dev_->set4f("uView", scene_x - float(frame_.shake_x), -float(frame_.shake_y), draw_w, 192);
+            dev_->set2f("uOrigin", float(kMargin) - sx + fit_x_, float(kVMargin) + fit_y_);
             dev_->set2f("uCanvasSize", float(kCanvasW), float(kCanvasH));
             dev_->set1f("uLag", 1 - v.t);
             if (static const bool mlog = getenv("AK_MOTION_LOG") != nullptr; mlog) {
@@ -897,6 +1024,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
             }
         }
     } else {
+        figs_win_n_ = 0;
         use_original();
         dev_->begin_pass(scene_, nullptr, kBlack, false);
         dev_->bind(copy_);
@@ -951,7 +1079,7 @@ void Renderer::draw(gfx::Texture* target, const View& v, uint32_t frame_count) {
     }
     if (v.iris >= 0) {
         const float asp = float(scene_->w) / float(std::max(1, scene_->h));
-        const float cx = (v.iris_x - view_x) / view_w, cy = v.iris_y / 192.0f;
+        const float cx = (v.iris_x - scene_x) / draw_w, cy = v.iris_y / 192.0f;
         const float far = std::max(std::hypot(std::max(cx, 1 - cx) * asp, std::max(cy, 1 - cy)), 0.01f);
         if (scene_ == snap_ || !snap_) use_original();
         dev_->begin_pass(scene_, nullptr, nullptr, false);
@@ -1040,6 +1168,14 @@ void Renderer::draw_text(int win_w, int win_h, const Text& t) {
 void Renderer::finish() {
     if (!target_) return;
     if (!text_vb_data_.empty()) dev_->upload(text_vb_, text_vb_data_.data(), text_vb_data_.size() * sizeof(float));
+    const float span = post_in_ && scene_ && post_in_->w == scene_->w ? scene_span_ : 1.0f;
+    if (post_in_ && (show_x_ != post_fit_x_ || show_y_ != post_fit_y_ || span != post_span_)) {
+        const float u = -show_x_ / post_in_w_ * span, w = -show_y_ / 192.0f;
+        const float pv[] = {0, 0, 0, 1, u,        w,     0, 0, 1, 0, 0, 1, u + span, w,     0, 0,
+                            0, 1, 0, 1, u,        w + 1, 0, 0, 1, 1, 0, 1, u + span, w + 1, 0, 0};
+        dev_->upload(post_vb_, pv, sizeof pv);
+        post_fit_x_ = show_x_, post_fit_y_ = show_y_, post_span_ = span;
+    }
     pass_begin(dev_);
     dev_->begin_pass(target_, nullptr, kBlack, false);
     if (post_in_) {
@@ -1049,16 +1185,28 @@ void Renderer::finish() {
         dev_->uniform("MVPMatrix", mvp, sizeof mvp);
         dev_->set2f("TextureSize", post_in_w_, 192);
         dev_->set2f("InputSize", post_in_w_, 192);
-        dev_->set2f("OutputSize", float(out_w), float(out_h));
+        dev_->set2f("OutputSize", post_ == 0 ? float(out_w) / span : float(out_w), float(out_h));
         dev_->set1i("FrameCount", int(frame_count_));
         dev_->set1i("FrameDirection", 1);
-        dev_->set1f("MegaDrive", frame_.megadrive ? 1.0f : 0.0f);
+        static const bool md_snap_old = getenv("AK_MD_SNAP_OLD") && atoi(getenv("AK_MD_SNAP_OLD")) != 0;
+        dev_->set1f("MegaDrive", frame_.megadrive && md_snap_old ? 1.0f : 0.0f);
         static const bool area_old = shimmer_old("AK_SHARP_OLD");
         dev_->set1f("AreaOld", area_old ? 1.0f : 0.0f);
         for (const ShaderParam& p : params_) dev_->set1f(p.name.c_str(), p.value);
         dev_->sampler("Texture", post_in_);
+
         dev_->vertices(post_vb_);
         dev_->draw(4);
+        if (figs_win_n_ && figs_ && figs_pipe_ && post_in_ == scene_ && post_ == 0) {
+            dev_->bind(figs_pipe_);
+            dev_->set4f("uView", figs_view_[0], figs_view_[1], figs_view_[2], figs_view_[3]);
+            dev_->set2f("uSpan", float(figs_->w) * scene_span_ / float(std::max(1, out_w)), float(figs_->h) / float(std::max(1, out_h)));
+            dev_->set4f("uCanvasAt", figs_at_[0], figs_at_[1], float(kCanvasW), float(kCanvasH));
+            dev_->sampler("uFigs", figs_);
+            dev_->sampler("uCanvas", canvas_);
+            dev_->vertices(figs_win_vb_);
+            dev_->draw(figs_win_n_);
+        }
         dev_->viewport(0, 0, target_->w, target_->h);
     }
     if (!text_vb_data_.empty()) {

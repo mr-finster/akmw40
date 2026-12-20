@@ -165,6 +165,8 @@ private:
         float strength = 0;
         bool sub_px = false;
         const gfx::Texture* scene = nullptr;
+        float fit_x = 0, fit_y = 0;
+        bool figs = false;
         bool operator==(const SceneKey&) const = default;
     };
     SceneKey scene_key_;
@@ -187,6 +189,16 @@ private:
     gfx::Texture* target_ = nullptr;
     gfx::Texture* post_in_ = nullptr;
     float post_in_w_ = 256;
+    float fit_x_ = 0, fit_y_ = 0, show_x_ = 0, show_y_ = 0, post_fit_x_ = 1e9f, post_fit_y_ = 1e9f;
+    float scene_span_ = 1, post_span_ = 1;
+    bool fit_rows_ = false;
+    float fit_ref_ = 0;
+    gfx::Texture* figs_ = nullptr;
+    gfx::Pipeline* figs_pipe_ = nullptr;
+    gfx::Buffer* figs_vb_ = nullptr;
+    gfx::Buffer* figs_win_vb_ = nullptr;
+    uint32_t figs_win_n_ = 0;
+    float figs_view_[4] = {0, 0, 1, 1}, figs_at_[2] = {0, 0};
     uint32_t frame_count_ = 0;
     std::vector<float> text_vb_data_;
     void push_quad(const float* q, uint32_t rgba);

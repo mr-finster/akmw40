@@ -255,6 +255,7 @@ struct App {
     SDL_Window* win = nullptr;
     SDL_GLContext gl = nullptr;
     std::unique_ptr<gfx::Device> dev;
+    double gpu_ms_mid = -1, gpu_ms_95 = -1;
     render::ArtPack art;
     render::ArtPack art_hd;
     const render::ArtPack* chosen_art() const { return ren.art_failed() ? nullptr : picked_art(); }
@@ -1980,7 +1981,7 @@ struct App {
             w.healthy += t - w.t0;
             if (w.healthy >= w.up_wait) {
                 static const bool top_old = getenv("AK_WEB_RES_TOP_OLD") && atoi(getenv("AK_WEB_RES_TOP_OLD")) != 0;
-                const int top = chosen_art() ? scale_cap : scale_cap8;
+                const int top = std::min(chosen_art() ? scale_cap : scale_cap8, scene_most());
                 if (w.cap > 0 && !top_old && (w.cap >= top || s < w.cap)) w.cap = 0, SDL_Log("picture at its full size (%dx) kept", s);
                 if (w.cap > 0) {
                     w.cap++, w.trying = true, w.healthy = 0;
@@ -3121,6 +3122,15 @@ struct App {
             }
         }
     }
+    int scene_most() {
+        static const bool need_old = getenv("AK_SCENE_NEED_OLD") && atoi(getenv("AK_SCENE_NEED_OLD")) != 0;
+        if (need_old || set.integer_scale) return 8;
+        if (set.shader != "sharp") return 8;
+        const render::ArtPack* na = chosen_art();
+        static const bool one_old = getenv("AK_SCENE_ONE_OLD") && atoi(getenv("AK_SCENE_ONE_OLD")) != 0;
+        if (!one_old && !na && set.fx == 0 && set.smooth == 0 && !half_now()) return 1;
+        return std::max(na ? na->scale() : 1, 2);
+    }
     void draw() {
         int w, h;
         SDL_GetWindowSizeInPixels(win, &w, &h);
@@ -3179,6 +3189,7 @@ struct App {
         else if (scale_cap8 < 8) v.scale = scale_cap8;
         if (web_res.cap > 0) v.scale = std::min(v.scale > 0 ? v.scale : 8, web_res.cap);
         if (low_cap > 0) v.scale = std::min(v.scale > 0 ? v.scale : 8, low_cap);
+        if (const int most = scene_most(); most < 8) v.scale = std::min(v.scale > 0 ? v.scale : 8, most);
         v.strength = 0.5f;
         v.integer_scale = set.integer_scale != 0;
         v.snap = art_pending != 0;
@@ -4237,13 +4248,25 @@ int main(int argc, char** argv) {
                     int thermal = -1, low_power = -1;
                     mac_power(&thermal, &low_power);
                     const int snd_out = a.audio_short.exchange(0);
+                    gfx::Device::GpuTime gt = a.dev ? a.dev->take_gpu_time() : gfx::Device::GpuTime{};
+                    char gpu_s[160];
+                    a.gpu_ms_mid = a.gpu_ms_95 = -1;
+                    if (!gt.ms.empty()) {
+                        std::sort(gt.ms.begin(), gt.ms.end());
+                        const size_t n = gt.ms.size();
+                        a.gpu_ms_mid = gt.ms[n / 2], a.gpu_ms_95 = gt.ms[std::min(n - 1, n * 19 / 20)];
+                        snprintf(gpu_s, sizeof gpu_s, "; GPU %.1f ms a picture, 19 in 20 under %.1f, the longest %.1f (%s, %d measured)",
+                                 a.gpu_ms_mid, a.gpu_ms_95, double(gt.ms.back()), gt.kind, int(n));
+                    } else {
+                        snprintf(gpu_s, sizeof gpu_s, "; GPU's time %s", gt.kind[0] ? "not back yet" : "not measured here");
+                    }
                     SDL_Log("5 s: %d frames shown (%d late), game %.1f ms avg %.1f max (in its frames %.1f a shown frame, %d run "
                             "without a picture), drawing %.1f avg %.1f max (picture wait %.1f avg), sound ran out %d times, art %s, "
                             "window %dx%d, vsync %d, FM %d, scale cap %d, shader %s, shadows %s, second core %s (%d pictures built, %.1f ms avg %.1f max); "
                             "stutters: %d refreshes skipped, %d refreshes with no new picture (%d pictures for %ld refreshes), "
                             "%d ran no frame, %d ran 2+, %d pictures late (%d waited for); "
                             "scene %dx (%dx%d), window's picture %dx%d; paced by %s; frame rate %s, %d new pictures; %d game frames run, %s%s%s; "
-                            "play %.1f s: %d pictures (%.1f a second, %d late, %d of 4 frames), the game at %.0f%% of its speed%s",
+                            "play %.1f s: %d pictures (%.1f a second, %d late, %d of 4 frames), the game at %.0f%% of its speed%s%s",
                             nf, over, sum_g / nf, max_g, a.frame_ms / nf, a.skipped_builds, sum_d / nf, max_d, sum_w / nf,
                             snd_out, art ? (art->scale() > 1 ? "16-bit 2x" : "16-bit") : "original", ww, wh,
                             int(a.set.vsync), int(a.set.fm), art ? a.scale_cap : a.scale_cap8, a.set.shader.empty() ? "none" : a.set.shader.c_str(),
@@ -4256,7 +4279,7 @@ int main(int argc, char** argv) {
                             thermal < 0 ? "" : thermal == 0 ? ", thermal nominal" : thermal == 1 ? ", thermal fair" : thermal == 2 ? ", thermal serious" : ", thermal critical",
                             low_power < 0 ? "" : low_power ? ", Low Power Mode on" : ", Low Power Mode off",
                             a.p_span, a.p_n, a.p_span > 0 ? a.p_n / a.p_span : 0.0, a.p_over, a.p_capped,
-                            a.p_span > 0 ? 100.0 * a.p_frames / (game::kFrameRate * a.p_span) : 0.0, cpu_clock_words().c_str());
+                            a.p_span > 0 ? 100.0 * a.p_frames / (game::kFrameRate * a.p_span) : 0.0, cpu_clock_words().c_str(), gpu_s);
                     a.probe_five();
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 #ifdef __EMSCRIPTEN__
@@ -4617,7 +4640,7 @@ int main(int argc, char** argv) {
                                 if (a.low_healthy >= a.low_up_need) {
                                     a.low_try_prev = a.low_cap, a.low_try = true, a.low_try_held = 0, a.low_healthy = 0;
                                     a.low_hist = 0, a.low_n = 0;
-                                    a.low_cap = a.low_cap + 1 >= 3 ? 0 : a.low_cap + 1;
+                                    a.low_cap = a.low_cap + 1 >= std::min(3, a.scene_most()) ? 0 : a.low_cap + 1;
                                     SDL_Log("%s picture tried at %s again (the game whole for %d stretches of 5 s at %dx)", name,
                                             a.low_cap ? (std::to_string(a.low_cap) + "x at most").c_str() : "its own size",
                                             a.low_up_need, a.low_try_prev);
