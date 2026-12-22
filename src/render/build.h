@@ -109,8 +109,8 @@ private:
         uint16_t first_turn = 0;
         uint32_t serial = 0;
         static constexpr int kHist = 160;
-        float hx[kHist], hy[kHist];
-        uint16_t hd[kHist];
+        std::vector<float> hx, hy;
+        std::vector<uint16_t> hd;
         int hn = 0;
     };
     struct Ghost {

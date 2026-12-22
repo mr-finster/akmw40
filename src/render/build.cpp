@@ -5984,7 +5984,8 @@ void Builder::entities(const sms::Machine& m, Frame& f) {
             t.off = off_x || off_y;
             t.wx = wx;
             t.wy = wy;
-            {
+            if (static const bool hist = getenv("AK_GHOST_GO_ON") != nullptr; hist) {
+                if (t.hx.empty()) t.hx.resize(Track::kHist), t.hy.resize(Track::kHist), t.hd.resize(Track::kHist);
                 const int hi = t.hn % Track::kHist;
                 t.hx[hi] = ex + e[11] / 256.0f + float(ent_cam_x_), t.hy[hi] = ey + e[13] / 256.0f + float(ent_cam_y_), t.hd[hi] = desc;
                 t.hn++;

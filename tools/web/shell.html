@@ -17,6 +17,8 @@
     background: #f2c230; color: #111; border: 0; border-radius: 8px; padding: 12px 18px; font: 600 16px system-ui, sans-serif; }
   #fs { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); width: 40px; height: 40px;
     border-radius: 8px; border: 1px solid #fff4; background: #0006; color: #fff; font-size: 20px; line-height: 1; }
+  #note { left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 130px);
+    background: #f2c230; color: #111; border: 0; border-radius: 8px; padding: 8px 14px; font: 600 14px system-ui, sans-serif; }
 </style>
 </head>
 <body>
@@ -24,12 +26,14 @@
 <div id="status">Loading…</div>
 <input type="file" id="rom" accept=".sms,.zip">
 <button class="ui" id="pick">Choose your ROM (.sms or .zip)</button>
+<button class="ui" id="note" style="display:none"></button>
 <button class="ui" id="fs" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
 <script>
 var statusEl = document.getElementById('status');
 var syncing = false, again = false;
+var dataReady = false, dataOurs = true;
 function akSync() {
-  if (!Module.FS) return;
+  if (!Module.FS || !dataReady || !dataOurs) return;
   if (syncing) { again = true; return; }
   syncing = true;
   Module.FS.syncfs(false, function (err) {
@@ -37,6 +41,24 @@ function akSync() {
     if (err) console.log('saving to the browser failed', err);
     if (again) { again = false; akSync(); }
   });
+}
+function akNote(t) { var n = document.getElementById('note'); n.textContent = t + ' Tap here to reload.'; n.style.display = ''; }
+document.getElementById('note').addEventListener('click', function () {
+  akSync();
+  var t = Date.now(), go = setInterval(function () { if (!syncing || Date.now() - t > 3000) clearInterval(go), location.reload(); }, 50);
+});
+document.getElementById('canvas').addEventListener('webglcontextlost', function () {
+  akNote('The browser stopped the graphics.');
+  akSync();
+});
+function akTakeData(then) {
+  var gone = false, on = function () { if (!gone) gone = true, then(); };
+  if (!navigator.locks) return on();
+  navigator.locks.request('akmw40-data', { steal: true }, function () { on(); return new Promise(function () {}); }).catch(function (e) {
+    if (gone && e && e.name === 'AbortError') dataOurs = false, akNote('The game is open in another tab, so nothing is saved in this one.');
+    on();
+  });
+  setTimeout(on, 3000);
 }
 var romInput = document.getElementById('rom'), pickBtn = document.getElementById('pick'), romLoaded = false;
 romInput.addEventListener('change', async function () {
@@ -170,9 +192,12 @@ var Module = {
     Module.FS.mkdir('/data');
     Module.FS.mount(Module.IDBFS, {}, '/data');
     Module.addRunDependency('data');
-    Module.FS.syncfs(true, function (err) {
-      if (err) console.log('reading from the browser failed', err);
-      Module.removeRunDependency('data');
+    akTakeData(function () {
+      Module.FS.syncfs(true, function (err) {
+        if (err) console.log('reading from the browser failed', err), akNote("The browser's storage couldn't be read, so nothing will be saved.");
+        else dataReady = true;
+        Module.removeRunDependency('data');
+      });
     });
   }],
   onRuntimeInitialized: function () {
@@ -183,7 +208,7 @@ var Module = {
 new MutationObserver(function () {
   var hid = document.getElementById('SDL3_fill_document_background_elements');
   if (!hid) return;
-  ['status', 'rom', 'pick', 'fs'].forEach(function (id) {
+  ['status', 'rom', 'pick', 'note', 'fs'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el && hid.contains(el)) document.body.appendChild(el);
   });

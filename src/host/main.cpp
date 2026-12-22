@@ -1915,6 +1915,15 @@ struct App {
         say(ok ? std::string(tr::SAY_STATE_SAVED) : err);
     }
     double restart_t = -1e9;
+    double draw_from = 0;
+    static bool loop_busy() {
+#ifdef __EMSCRIPTEN__
+        return false;
+#else
+        static const bool old = getenv("AK_RES_BUSY_OLD") && atoi(getenv("AK_RES_BUSY_OLD")) != 0;
+        return !old;
+#endif
+    }
     void web_res_step(double t_end) {
         static const bool old = getenv("AK_WEB_RES_OLD") && atoi(getenv("AK_WEB_RES_OLD")) != 0;
         static const bool log = getenv("AK_WEB_RES_LOG") != nullptr;
@@ -1952,7 +1961,7 @@ struct App {
         static const bool build_old = getenv("AK_WEB_RES_BUILD_OLD") && atoi(getenv("AK_WEB_RES_BUILD_OLD")) != 0;
         const double build_ms = w.build / w.loops;
         const bool cpu_build = !build_old && build_ms > 0.75 * 1000.0 / 60.0;
-        const bool gpu = (busy < 0.6 || drawn > 0.4) && !cpu_build;
+        const bool gpu = (busy < 0.6 || (drawn > 0.4 && !loop_busy())) && !cpu_build;
         const int s = ren.scene_scale_used;
         if (log) SDL_Log("web res: %d loops, %.1f%% of refreshes missed, the loop's own work %.0f%% of one, builds %.1f ms, scene %dx, cap %d%s", w.loops,
                          100 * rate, 100 * busy, build_ms, s, w.cap, w.trying ? " (trying)" : "");
@@ -3855,7 +3864,7 @@ int main(int argc, char** argv) {
 #else
         static const bool res_step = getenv("AK_RES_STEP_TEST") != nullptr;
 #endif
-        if (res_step && a.refresh > 0 && a.refresh < 65) a.web_res_step(double(SDL_GetTicksNS()) / 1e9);
+        if (res_step && a.refresh > 0 && a.refresh < 65) a.web_res_step(App::loop_busy() && a.draw_from > 0 ? a.draw_from : double(SDL_GetTicksNS()) / 1e9);
 #endif
 #ifdef __EMSCRIPTEN__
         const double web_t_end = double(SDL_GetTicksNS()) / 1e9;
@@ -4124,6 +4133,7 @@ int main(int argc, char** argv) {
             a.st_pending = a.worker && a.ahead_now() && a.last_ran > 0 && a.worker->busy();
         }
         const uint64_t t1 = SDL_GetPerformanceCounter();
+        a.draw_from = double(SDL_GetTicksNS()) / 1e9;
         a.draw();
         if ((a.rec.on || !a.rec.script.empty() || !a.rec.acts.empty()) && ++a.rec.frame >= a.rec.frames && a.rec.frames > 0) a.running = false;
         if (a.quit_at && a.now_ms() >= a.quit_at) a.running = false;
