@@ -3569,6 +3569,156 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                     }
                 }
         }
+        static const bool seam_new = std::getenv("AK_CASTLE_SEAM_OLD") == nullptr;
+        if (dnew && seam_new)
+            for (int rr = 0; rr + 1 < R; rr++)
+                for (int cc = 1; cc <= P; cc++) {
+                    std::vector<uint8_t>& u = cb[size_t(rr * W + cc)];
+                    std::vector<uint8_t>& d = cb[size_t((rr + 1) * W + cc)];
+                    if (u.size() < size_t(kRows * kCols) || d.size() < size_t(kRows * kCols)) continue;
+                    auto U = [&](int y, int x) -> uint8_t& { return u[size_t(y * kCols + x)]; };
+                    auto wall_of = [&](const std::vector<uint8_t>& m, int y) {
+                        int best = -1, n = 0;
+                        for (int x = 0; x < kCols; x++) {
+                            const int b = m[size_t(y * kCols + x)];
+                            int c = 0;
+                            for (int xx = 0; xx < kCols; xx++) c += m[size_t(y * kCols + xx)] == b;
+                            if (solid[size_t(b)] && flg[size_t(b)] == 4 && c > n) best = b, n = c;
+                        }
+                        return best;
+                    };
+                    const int wu = wall_of(u, kRows - 1), wd = wall_of(d, 0);
+                    int nd = 0, nu = 0, no = 0;
+                    for (int x = 0; x < kCols; x++) {
+                        uint8_t &a = U(kRows - 1, x), &b = d[size_t(x)];
+                        if (b == bg && solid[size_t(a)] && wd >= 0) b = uint8_t(wd), nd++;
+                        else if (a == bg && solid[size_t(b)] && wu >= 0) a = uint8_t(wu), nu++;
+                    }
+                    auto hole = [&](int x) { return U(kRows - 1, x) == bg && d[size_t(x)] == bg; };
+                    auto over = [&](int x) { return solid[size_t(U(kRows - 2, x))] || solid[size_t(U(kRows - 3, x))]; };
+                    int clear = 0;
+                    for (int x = 0; x < kCols; x++) clear += hole(x) && !over(x);
+                    for (int way : {1, -1})
+                        for (int x = way > 0 ? 1 : kCols - 2; x >= 1 && x <= kCols - 2; x += way)
+                            if (clear >= 3 && wu >= 0 && wd >= 0 && hole(x) && over(x) && !hole(x - way))
+                                U(kRows - 1, x) = uint8_t(wu), d[size_t(x)] = uint8_t(wd), no++;
+                    for (int x = 1; x < kCols - 1; x++) {
+                        if (!hole(x) || !over(x)) continue;
+                        no++;
+                        for (int y : {kRows - 2, kRows - 3})
+                            if (solid[size_t(U(y, x))]) U(y, x) = uint8_t(bg);
+                    }
+                    if ((nd || nu || no) && std::getenv("AK_SEAM_DEBUG")) {
+                        fprintf(stderr, "seam: seed %u L %d stage %d room %d,%d and under: ceiling %d floor %d over %d\n", unsigned(seed), L, index + 1, rr, cc, nd, nu, no);
+                    }
+                }
+        static const bool entry_new = std::getenv("AK_CASTLE_ENTRY_OLD") == nullptr;
+        static const int entry_side = std::getenv("AK_ENTRY_SIDE") ? atoi(std::getenv("AK_ENTRY_SIDE")) : 5;
+        if (dnew && entry_new)
+            for (int k = 0; k < R * W; k++) {
+                const int rr = k / W, cc = k % W;
+                if (cc < 1 || (rr == gr && cc == gc) || (L == 16 && rr == gr - 1 && cc == gc)) continue;
+                std::vector<uint8_t>& lv = lists[size_t(k)];
+                const size_t q = plain_at(lv);
+                if (q >= lv.size() || !lv[q]) continue;
+                const std::vector<uint8_t>& m = cb[size_t(k)];
+                if (m.size() < size_t(kRows * kCols)) continue;
+                auto Bk = [&](int y, int x) { return int(m[size_t(y * kCols + x)]); };
+                auto open = [&](int y, int x) { return !solid[size_t(Bk(y, x))]; };
+                auto near_way = [&](int y, int x, int reach, int hr) {
+                    for (int yy = std::max(0, y - 3); yy <= std::min(kRows - 1, y + 2); yy++)
+                        if ((x < reach && open(yy, 0)) || (x >= kCols - reach && open(yy, kCols - 1))) return true;
+                    for (int xx = std::max(1, x - hr); xx <= std::min(kCols - 2, x + hr); xx++)
+                        if ((y >= kRows - 5 && open(kRows - 1, xx) && flg[size_t(Bk(kRows - 1, xx))] != 3) || (y <= 7 && open(0, xx))) return true;
+                    return false;
+                };
+                auto under_hole = [&](int y, int x) {
+                    for (int xx = std::max(1, x - 1); xx <= std::min(kCols - 2, x + 1); xx++) {
+                        bool clear = true;
+                        for (int yy = 0; yy < y && clear; yy++) clear = open(yy, xx);
+                        if (clear) return true;
+                    }
+                    return false;
+                };
+                auto fly_under = [&](int y) {
+                    for (int xx = 1; xx < kCols - 1; xx++) {
+                        bool clear = true;
+                        for (int yy = 0; yy < y && clear; yy++) clear = open(yy, xx);
+                        if (clear) return true;
+                    }
+                    return false;
+                };
+                std::vector<uint8_t> keep;
+                int n = 0, moved = 0;
+                for (int e = 0; e < lv[q] && q + 4 + 4 * size_t(e) < lv.size() + 1; e++) {
+                    uint8_t en[4] = {lv[q + 1 + 4 * size_t(e)], lv[q + 2 + 4 * size_t(e)], lv[q + 3 + 4 * size_t(e)], lv[q + 4 + 4 * size_t(e)]};
+                    const bool trap = (en[0] >= 0x10 && en[0] <= 0x17) || ends_level(en[0]) || is_boss(en[0]) || en[0] == 0x52 || en[0] == 0x57 || en[0] == 0x3d || en[0] == 0x2c;
+                    const int x0 = (en[2] + 8) / 16, y0 = std::min(kRows - 1, (en[1] + 8) / 16);
+                    const bool near0 = !trap && (near_way(y0, x0, entry_side, 2) || (kind_flies(en[0]) && fly_under(y0)));
+                    if (near0 || (!trap && under_hole(y0, x0))) {
+                        int best = 1 << 20, by = -1, bx = -1;
+                        const Who* frog = nullptr;
+                        for (const Who& wh : who)
+                            if (is_frog(wh.type) && wh.gap > 0) frog = &wh;
+                        const uint8_t was = en[0];
+                        for (int go = 0; go < 2 && by < 0; go++) {
+                            if (go && (!near0 || !frog || is_frog(was) || (!kind_flies(was) && (n > 0 || e + 1 < lv[q])))) break;
+                            if (go) en[0] = frog->type, en[3] = frog->param;
+                            int gap = 0;
+                            for (const Who& wh : who)
+                                if (wh.type == en[0]) gap = wh.gap;
+                            for (int lvl = 0; lvl < (near0 ? 2 : 1) && by < 0; lvl++) {
+                                const int reach = entry_side, hr = lvl ? 1 : 2;
+                                if (near0 && !go && !near_way(y0, x0, reach, hr) && (gap || !fly_under(y0))) { by = en[1], bx = en[2]; break; }
+                                for (int x = 2; x <= kCols - 3; x++)
+                                    for (int y = 1; y < kRows - 1; y++) {
+                                        int ey = y * 16;
+                                        if (gap) {
+                                            const int fl = y + 1;
+                                            ey = fl * 16 - gap;
+                                            if (ey < (is_frog(en[0]) ? 52 : 16) || open(fl, x) || flg[size_t(Bk(fl, x))] != 4) continue;
+                                            bool ok = true;
+                                            for (int yy = std::max(1, is_frog(en[0]) ? (ey - 36) / 16 : ey / 16 - 1); yy < fl && ok; yy++) ok = Bk(yy, x) == bg;
+                                            if (!ok || (en[0] == 0x3e && walk_run(m, fl, x) < 3) || (walks(en[0]) && beat_deadly(m, fl, x))) continue;
+                                        } else if (Bk(y, x) != bg || Bk(y + 1, x) != bg || Bk(y - 1, x) != bg)
+                                            continue;
+                                        if (near_way((ey + 8) / 16, x, reach, hr)) continue;
+                                        bool ok = true;
+                                        for (int j = 0; j < lv[q] && ok; j++)
+                                            if (j != e && q + 4 + 4 * size_t(j) < lv.size() + 1)
+                                                ok = std::abs(int(lv[q + 2 + 4 * size_t(j)]) - ey) >= 24 || std::abs(int(lv[q + 3 + 4 * size_t(j)]) - x * 16) >= 24;
+                                        if (!ok) continue;
+                                        const bool under = under_hole((ey + 8) / 16, x);
+                                        if ((under && !near0) || (!gap && fly_under((ey + 8) / 16))) continue;
+                                        const int d = std::abs(x * 16 - int(en[2])) + 2 * std::abs(ey - int(en[1])) + (under ? 1024 : 0);
+                                        if (d < best) best = d, by = ey, bx = x * 16;
+                                    }
+                            }
+                        }
+                        if (std::getenv("AK_ENTRY_DEBUG"))
+                            fprintf(stderr, "entry: seed %u L %d stage %d room %d,%d: %02x at %d,%d -> %d,%d\n", unsigned(seed), L, index + 1, rr, cc, was, en[2], en[1], bx, by);
+                        if (by < 0 && near0) { moved++; continue; }
+                        if (by >= 0) en[1] = uint8_t(by), en[2] = uint8_t(bx), moved++;
+                        if (by >= 0) lv[q + 1 + 4 * size_t(e)] = en[0], lv[q + 4 + 4 * size_t(e)] = en[3], lv[q + 2 + 4 * size_t(e)] = en[1], lv[q + 3 + 4 * size_t(e)] = en[2];
+                    }
+                    keep.insert(keep.end(), en, en + 4), n++;
+                }
+                if (!moved) continue;
+                const size_t tail = q + 1 + 4 * size_t(lv[q]);
+                std::vector<uint8_t> o(lv.begin(), lv.begin() + long(q));
+                o.push_back(uint8_t(n));
+                o.insert(o.end(), keep.begin(), keep.end());
+                if (tail < lv.size()) o.insert(o.end(), lv.begin() + long(tail), lv.end());
+                lv = o;
+            }
+        auto flame_near = [&](const std::vector<uint8_t>& m, int y, int x, int reach) {
+            auto open = [&](int yy, int xx) { return !solid[size_t(m[size_t(yy * kCols + xx)])]; };
+            for (int yy = std::max(0, y - 2 - reach); yy <= std::min(kRows - 1, y + 2 + reach); yy++)
+                if ((x <= 4 + reach && open(yy, 0)) || (x >= kCols - 5 - reach && open(yy, kCols - 1))) return true;
+            for (int xx = std::max(0, x - 2 - reach); xx <= std::min(kCols - 1, x + 2 + reach); xx++)
+                if ((open(kRows - 1, xx) && y >= kRows - 6 - reach) || (open(0, xx) && y <= 4 + reach)) return true;
+            return false;
+        };
         if (dnew && walkrun_new) {
             const Who* fl = nullptr;
             for (const Who& wh : who)
@@ -3612,7 +3762,7 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                                 for (int yy = f - 2; yy <= std::min(kRows - 1, f + 1) && ok; yy++) ok = flg[size_t(Bk(yy, xx))] != 3 || Bk(yy, xx) == ladder_k;
                             if (ok && walk_run(m, f, x) < 3) ok = false;
                             const int y = f * 16 - fl->gap;
-                            if (ok && y >= 16) spots.push_back({y, x * 16});
+                            if (ok && y >= 16 && !(entry_new && flame_near(m, std::min(kRows - 1, (y + 8) / 16), x, 0))) spots.push_back({y, x * 16});
                         }
                     if (spots.empty()) continue;
                     Rng qrng{(uint64_t(seed) << 24) ^ 0xf1a57ull ^ (uint64_t(index) << 8) ^ uint64_t(rr * 16 + cc) ^ (uint64_t(tries) << 44)};
@@ -3969,7 +4119,7 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                                         int land = kRows;
                                         for (int yy = 1; yy < kRows && land == kRows; yy++)
                                             if (S(yy, std::clamp(c, x, h1))) land = yy;
-                                        p2 = y >= land - 3 && y < land;
+                                        p2 = y >= (entry_new ? 0 : land - 3) && y < land;
                                     }
                                     if (p2) prot[size_t(y * kCols + c)] = 1;
                                 }
@@ -3982,7 +4132,7 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                             if (!S(y, s ? kCols - 1 : 0)) door[s][0] = std::min(door[s][0], y), door[s][1] = std::max(door[s][1], y);
                     auto by_door = [&](int y0, int y1, int a, int b) {
                         for (int s = 0; s < 2; s++)
-                            if (door[s][1] >= 0 && y1 >= door[s][0] - 2 && y0 <= door[s][1] && (s ? b >= kCols - 4 : a <= 3)) return true;
+                            if (door[s][1] >= 0 && y1 >= door[s][0] - 2 && y0 <= door[s][1] && (s ? b >= kCols - (entry_new ? entry_side : 4) : a <= (entry_new ? entry_side : 4) - 1)) return true;
                         return false;
                     };
                     Rng xrng{(uint64_t(seed) << 24) ^ 0xf11e2ull ^ (uint64_t(index) << 8) ^ uint64_t(rr * 16 + cc) ^ (uint64_t(tries) << 44)};
