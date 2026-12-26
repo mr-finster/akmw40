@@ -464,9 +464,22 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
         const uint8_t gs_now = m.ram[sym::v_gameState & 0x1fff] & 0x0f;
         static const bool respawn_old = getenv("AK_RESPAWN_SAFE_OLD") != nullptr;
         const bool vertical = (m.ram[sym::v_scrollFlags & 0x1fff] >> sym::SCROLL_VERTICAL_BIT) & 1;
-        const bool placed = !vertical && gs_now == sym::STATE_LIFE_LOST && m.ram[sym::v_alexActionState & 0x1fff] == 2 &&
-                            m.ram[sym::v_invincibilityTimer & 0x1fff] == 0xff;
-        if (run.on && !arena.on() && !respawn_old && placed) {
+        static const bool late_old = getenv("AK_RESPAWN_LATE_OLD") != nullptr;
+        const uint8_t grace = m.ram[sym::v_invincibilityTimer & 0x1fff];
+        const bool late = !late_old && gs_now == sym::STATE_GAMEPLAY && life_lost_gs_ == sym::STATE_LIFE_LOST && !life_lost_seen_ && grace >= 0xfd;
+        const bool placed = !vertical && m.ram[sym::v_alexActionState & 0x1fff] == 2 &&
+                            ((gs_now == sym::STATE_LIFE_LOST && grace == 0xff) || late);
+        if (late && getenv("AK_RESPAWN_LOG")) fprintf(stderr, "respawn: seen late, grace %d, state %d\n", grace, m.ram[(sym::v_alex + 0x1a) & 0x1fff]);
+        life_lost_seen_ = gs_now == sym::STATE_LIFE_LOST && placed;
+        life_lost_gs_ = gs_now;
+        static const bool narrow = getenv("AK_RESPAWN_NARROW") != nullptr;
+        const uint8_t foot = m.ram[(sym::v_alex + 0x1a) & 0x1fff];
+        const bool on_foot = run.on && !arena.on() && !respawn_old && !narrow && !vertical &&
+                             gs_now == sym::STATE_GAMEPLAY && (foot == 1 || foot == 2 || foot == 4) &&
+                             m.ram[(sym::v_alex + 0x0c) & 0x1fff] >= 8 && m.ram[(sym::v_alex + 0x0c) & 0x1fff] <= 232 &&
+                             !(m.ram[(sym::v_alex + 1) & 0x1fff] & 0x80);
+        if (!on_foot) in_block_frames_ = 0;
+        if (run.on && !arena.on() && !respawn_old && (placed || on_foot)) {
             uint8_t& ax = m.ram[(sym::v_alex + 0x0c) & 0x1fff];
             uint8_t& ay = m.ram[(sym::v_alex + 0x0e) & 0x1fff];
             if (const char* t = getenv("AK_TEST_RESPAWN_AT")) {
@@ -491,7 +504,7 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
             };
             auto safe = [&](int x, int y) {
                 if (x < 8 || x > 232 || y < 8 || y > 0x90) return false;
-                for (int dx : {0, 8})
+                for (int dx : {narrow ? 0 : 3, 8, narrow ? 8 : 13})
                     for (int dy : {1, 8, 16, 23})
                         if (solid(x + dx, y + dy)) return false;
                 bool floor = false;
@@ -501,7 +514,13 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
                 }
                 return floor;
             };
-            if (!safe(ax, ay)) {
+            bool move = placed && !safe(ax, ay);
+            if (on_foot) {
+                const bool in = solid(ax + 4, ay + 14) || solid(ax + 8, ay + 14) || solid(ax + 12, ay + 14);
+                in_block_frames_ = in ? in_block_frames_ + 1 : 0;
+                if (in_block_frames_ >= 30) move = true, in_block_frames_ = 0;
+            }
+            if (move) {
                 int bx = -1, by = -1, bd = 1 << 30;
                 for (int x = 16; x <= 224; x += 8)
                     for (int y = 16; y <= 0x90; y += 8)
@@ -510,7 +529,7 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
                             if (d < bd) bd = d, bx = x, by = y;
                         }
                 if (bx >= 0) {
-                    fprintf(stderr, "Miracle Run: Alex back after a life lost at %d,%d, in a block or on lava: put at %d,%d\n", ax, ay, bx, by);
+                    fprintf(stderr, "Miracle Run: Alex %s at %d,%d, in a block or on lava: put at %d,%d\n", placed ? "back after a life lost" : "on foot", ax, ay, bx, by);
                     ax = uint8_t(bx), ay = uint8_t(by);
                     m.ram[(sym::v_alex + 1) & 0x1fff] &= 0x7f;
                 }
@@ -787,6 +806,22 @@ void Game::run_step() {
                 if (getenv("AK_TRAP_DEBUG")) fprintf(stderr, "trap: frame %u drew %d rows round the map's end\n", unsigned(m.frame_count), rows);
             }
         }
+        static const bool boxes_back = getenv("AK_BOXES_BACK") != nullptr;
+        if (run.on && !boxes_back && st == 10 && !run.cur.room_boxes.empty() && level == uint8_t(run.cur.level)) {
+            const std::vector<std::vector<uint8_t>>& rb = run.cur.room_boxes;
+            auto row_at = [](size_t k) { return size_t((sym::v_metatileDeletesTable & 0x1fff) + k / 8 * 0x100 + k % 8 * 0x20); };
+            size_t first = 0;
+            while (first < rb.size() && rb[first].empty()) first++;
+            if (first < rb.size() && !ram[row_at(first)]) {
+                for (size_t k = 0; k < rb.size(); k++) {
+                    ram[row_at(k)] = uint8_t(rb[k].size());
+                    for (size_t i = 0; i < rb[k].size(); i++) ram[row_at(k) + 1 + i * 2] = 0, ram[row_at(k) + 2 + i * 2] = rb[k][i];
+                }
+                const size_t here = size_t(ram[sym::v_verticalScreenNumber & 0x1fff] % 6) * 8 + ram[sym::v_horizontalScreenNumber & 0x1fff] % 8;
+                const uint16_t at = uint16_t(0xc000 + row_at(here));
+                ram[sym::targetBase_RAM_C07A_ & 0x1fff] = uint8_t(at), ram[(sym::targetBase_RAM_C07A_ + 1) & 0x1fff] = uint8_t(at >> 8);
+            }
+        }
         engine::hooks::boat_dive_width = run.on ? run.cur.boat_width : 0;
         engine::hooks::boat_dive_below = miracle::boat_below(run.cur.boat_width + 1);
         if (run.on && run.cur.boat_width && ram[sym::v_verticalScreenNumber & 0x1fff] == 1) {
@@ -807,6 +842,21 @@ void Game::run_step() {
                 if (a >= 0xe0) a = (a + 0x20) & 0xff;
                 return (ram[(0xc800 + (a & 0xf8) * 8 + col + 1) & 0x1fff] & 0x80) != 0;
             };
+            const uint8_t vsn = ram[sym::v_verticalScreenNumber & 0x1fff];
+            const bool diving = ram[(sym::v_alex + 0x1a) & 0x1fff] == 19;
+            if (run.cur.boat_width && (vsn == 1 || (diving && vsc >= 16 && vsc < 192))) {
+                const int ax = ram[(sym::v_alex + 0x0c) & 0x1fff], top = (vsn == 1 ? 0 : 192 - vsc) + 4;
+                uint8_t& ay = ram[(sym::v_alex + 0x0e) & 0x1fff];
+                int under = 0;
+                for (int dx : {0, 8}) {
+                    int y = top;
+                    while (y < 184 && solid(ax + dx, y)) y += 8;
+                    if (y > top) under = std::max(under, y - 4);
+                }
+                if (under && ay < 0x90 && ay + 26 >= top - 4 && ay + 8 < under &&
+                    (diving || (solid(ax, ay + 8) && solid(ax + 8, ay + 8) && solid(ax, ay + 16) && solid(ax + 8, ay + 16))))
+                    ay = uint8_t(ay + 6);
+            }
             auto stack_top = [&](int x, int y) {
                 if (!solid(x, y)) return -1;
                 int top = y;

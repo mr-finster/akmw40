@@ -20,6 +20,8 @@ struct Stage {
     int screens = 0;
     int joins = 0;
     std::string route;
+    bool boxes_go = false;
+    std::vector<std::vector<uint8_t>> room_boxes;
     uint16_t crown_desc = 0;
     int floating = 0, cut = 0;
     int items = 0, walk_short = 0, walk_box = 0;

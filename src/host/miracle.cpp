@@ -569,6 +569,7 @@ struct VMap {
     std::vector<uint8_t> solid, flags, tiles;
     int at(int r, int c) const { return r >= 0 && r < R && c >= 0 && c < C ? b[size_t(r * C + c)] : -1; }
 };
+thread_local bool walk_gentle = false;
 void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder, int start_r, int start_c, std::vector<uint8_t>& seen,
                std::vector<uint8_t>& broken, bool punch = true, std::vector<uint8_t>* drops = nullptr, int stop_c = -1,
                std::vector<int>* low_steps = nullptr);
@@ -1750,9 +1751,11 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
     struct BallRoom {
         int k = 0, rr = 0, cc = 0;
         std::vector<std::pair<int, int>> spots;
+        int pr = 0, pc = 0;
     };
     std::vector<BallRoom> ball_rooms;
     int ball_pick = -1;
+    bool boxes_go = false;
     static const bool dnew = std::getenv("AK_CASTLE_DESIGN_OLD") == nullptr;
     const int d = r.w(int(sym::rom_LevelDescriptorPointerTable) + 2 * (L - 1));
     const int bank = r.at(d) & 0x0f;
@@ -3286,7 +3289,7 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                         continue;
                     }
                     if (ball_pick < 0) ball_pick = rng.range(0, int(spots.size()) - 1);
-                    ball_rooms.push_back({k, path[size_t(at)].first, path[size_t(at)].second, spots});
+                    ball_rooms.push_back({k, path[size_t(at)].first, path[size_t(at)].second, spots, path[size_t(at - 1)].first, path[size_t(at - 1)].second});
                 }
             }
             for (int rr = 0; rr < R && shower_new && L == 16 && brk >= 0; rr++)
@@ -3840,20 +3843,71 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 if (!out_ok) break;
             }
             if (!out_ok) continue;
-            for (const BallRoom& br : ball_rooms) {
-                std::vector<std::pair<int, int>> ok;
-                const std::vector<uint8_t>& bm = cb[size_t(br.k)];
-                for (const auto& sp : br.spots) {
-                    const int f = sp.first / 16 + 1, x = sp.second / 16;
-                    if (!seen[size_t((br.rr * kRows + f) * MC + br.cc * kCols + x)]) continue;
-                    if (flg[size_t(bm[size_t((f - 1) * kCols + x)])] == 3 || flg[size_t(bm[size_t((f - 2) * kCols + x)])] == 3) continue;
-                    ok.push_back(sp);
-                }
-                if (ok.empty()) continue;
-                const auto& sp = ok[size_t(std::max(0, ball_pick)) % ok.size()];
-                ball_k = br.k, ball_e = {0x52, uint8_t(sp.first), uint8_t(sp.second), 1};
-                break;
+            {
+                VMap v2 = vm;
+                for (int& b : v2.b)
+                    if (b == 2 || b == 3) b = bg;
+                auto ends = [&](const VMap& v2, int r0, int c0, std::vector<uint8_t>* where) {
+                    std::vector<uint8_t> s2, b2;
+                    foot_walk(v2, true, false, false, ladder_b, r0, c0, s2, b2);
+                    bool e = false;
+                    for (int y = 0; y < kRows && !e; y++)
+                        for (int x = 0; x < kCols && !e; x++) e = s2[size_t((gr * kRows + y) * MC + gc * kCols + x)] != 0;
+                    if (where) *where = std::move(s2);
+                    return e;
+                };
+                std::vector<uint8_t> w2;
+                boxes_go = ends(v2, kRows + std::min(kRows - 1, (sy + 24) / 16), sx / 16, &w2);
+                for (int rr = 0; rr < R && boxes_go; rr++)
+                    for (int cc = 0; cc < W && boxes_go; cc++) {
+                        if (rr == gr && cc == gc) continue;
+                        int lo = -1, hi = -1;
+                        for (int y = 0; y < kRows; y++)
+                            for (int x = 1; x < kCols - 1; x++)
+                                if (w2[size_t((rr * kRows + y) * MC + cc * kCols + x)]) lo = y * kCols + x, hi = hi < 0 ? lo : hi;
+                        for (int i : {lo, hi})
+                            if (i >= 0 && boxes_go && !ends(v2, rr * kRows + i / kCols, cc * kCols + i % kCols, nullptr))
+                                boxes_go = !ends(vm, rr * kRows + i / kCols, cc * kCols + i % kCols, nullptr);
+                    }
             }
+            static const bool ball_easy_old = std::getenv("AK_BALL_EASY_OLD") != nullptr;
+            for (int pass = ball_easy_old ? 1 : 0; pass < 2 && ball_k < 0; pass++)
+                for (const BallRoom& br : ball_rooms) {
+                    std::vector<uint8_t> easy(size_t(MR * MC), 0);
+                    for (int y = kRows - 1, n = 0; pass == 0 && y >= 0 && n < 3; y--)
+                        for (int x = 1; x < kCols - 1 && n < 3; x++) {
+                            const int rr = br.pr * kRows + y, cc = br.pc * kCols + x;
+                            if (!seen[size_t(rr * MC + cc)] || easy[size_t(rr * MC + cc)]) continue;
+                            std::vector<uint8_t> s2, b2;
+                            walk_gentle = true;
+                            foot_walk(vm, true, false, false, ladder_b, rr, cc, s2, b2);
+                            walk_gentle = false;
+                            for (size_t i = 0; i < easy.size(); i++) easy[i] |= s2[i];
+                            n++;
+                        }
+                    std::vector<std::pair<int, int>> ok;
+                    const std::vector<uint8_t>& bm = cb[size_t(br.k)];
+                    for (const auto& sp : br.spots) {
+                        const int f = sp.first / 16 + 1, x = sp.second / 16;
+                        const size_t at = size_t((br.rr * kRows + f) * MC + br.cc * kCols + x);
+                        if (!seen[at] || (pass == 0 && !easy[at])) continue;
+                        if (flg[size_t(bm[size_t((f - 1) * kCols + x)])] == 3 || flg[size_t(bm[size_t((f - 2) * kCols + x)])] == 3) continue;
+                        ok.push_back(sp);
+                    }
+                    for (size_t i = 0; i < ok.size() && ball_k < 0; i++) {
+                        const auto& sp = ok[(size_t(std::max(0, ball_pick)) + i) % ok.size()];
+                        bool on = pass != 0;
+                        if (!on) {
+                            std::vector<uint8_t> s2, b2;
+                            foot_walk(vm, true, false, false, ladder_b, br.rr * kRows + sp.first / 16 + 1, br.cc * kCols + sp.second / 16, s2, b2);
+                            for (int y = 0; y < kRows && !on; y++)
+                                for (int x = 0; x < kCols && !on; x++) on = s2[size_t((gr * kRows + y) * MC + gc * kCols + x)] != 0;
+                        }
+                        if (on) ball_k = br.k, ball_e = {0x52, uint8_t(sp.first), uint8_t(sp.second), 1};
+                    }
+                    if (ball_k >= 0) break;
+                }
+            if (std::getenv("AK_BALL_DEBUG")) fprintf(stderr, "ball: seed %u room %d at y %d x %d\n", seed, ball_k, ball_k >= 0 ? ball_e[1] : 0, ball_k >= 0 ? ball_e[2] : 0);
             if (std::getenv("AK_CASTLE_DEBUG") && !ball_rooms.empty())
                 fprintf(stderr, "castle try %d: the Telepathy Ball %s\n", tries, ball_k >= 0 ? "placed where the walk got to" : "left out: no place got to");
         }
@@ -4194,6 +4248,26 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
         out->spike_runs = chk_spike_runs, out->spike_rooms = chk_spike_rooms, out->way_rooms = chk_way_rooms;
         out->crown_desc = crown_desc;
         out->route = route;
+        out->boxes_go = boxes_go;
+        out->room_boxes.clear();
+        if (boxes_go && W <= 8 && R <= 6) {
+            out->room_boxes.resize(48);
+            for (int rr = 0; rr < R; rr++)
+                for (int cc = 0; cc < W; cc++)
+                    for (int want : {2, 3})
+                        for (int i = 0; i < kRows * kCols; i++) {
+                            std::vector<uint8_t>& rb = out->room_boxes[size_t(rr * 8 + cc)];
+                            if (scr_of[size_t(rr * W + cc)][size_t(i)] == want && rb.size() < 15) rb.push_back(uint8_t(i));
+                        }
+        }
+        if (std::getenv("AK_BOXES_DEBUG")) {
+            fprintf(stderr, "boxes: seed %u stage %d go %d", seed, index + 1, boxes_go ? 1 : 0);
+            for (size_t k = 0; k < out->room_boxes.size(); k++) {
+                if (!out->room_boxes[k].empty()) fprintf(stderr, " | %d,%d:", int(k % 8), int(k / 8));
+                for (uint8_t i : out->room_boxes[k]) fprintf(stderr, " %02x%s", i, scr_of[k / 8 * size_t(W) + k % 8][i] == 2 ? "?" : "");
+            }
+            fputc('\n', stderr);
+        }
         out->summary = "level " + std::to_string(L) + " tiles, a castle of " + std::to_string(P) + " x " + std::to_string(R) + " rooms, " + std::to_string(way) + " on the way through (made in " + std::to_string(tries) +
                        (tries == 1 ? " try" : " tries") + (L == 16 ? "), Janken the Great's room at " : "), the rice ball's room at ") + std::to_string(gc) + "," + std::to_string(gr);
     }
@@ -6053,6 +6127,62 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
             if (out) out->octopus = 1;
         }
     }
+    if (level == 7 && !arena && !castle && !water && s.solid[3] && s.solid[4] && !std::getenv("AK_PINK_STAR"))
+        for (uint8_t& b : grid)
+            if (b == 4) b = 3;
+    if (water && !arena && s.solid[0x16] && s.solid[0x19] && s.solid[0x1a] && !std::getenv("AK_NO_HANGING")) {
+        Rng hr{uint64_t(seed) * 2654435761u + uint64_t(index) * 40503u + 9u};
+        auto open_to = [&](int c, int rows) {
+            for (int r = 0; r < rows; r++) {
+                const int b = grid[size_t(r) * size_t(C) + size_t(c)];
+                if (b != bg && (s.solid[size_t(b)] || flag(b) > 1)) return false;
+            }
+            return true;
+        };
+        int hung = 0;
+        const char* first = std::getenv("AK_HANGING_AT");
+        for (int c = first ? atoi(first) : kCols + hr.range(4, 12); c + 10 < C - kCols - 4;) {
+            const int most = std::min(6, 5 + index / 6);
+            const int w = hr.range(0, 3) == 0 ? hr.range(7, 9) : hr.range(3, 6);
+            const bool soft = s.solid[0x11] && w >= 4 && w < 7 && hr.range(0, 2) == 0;
+            int D = hr.range(4, most);
+            bool ok = false;
+            for (; D >= 4 && !ok; D--) {
+                ok = true;
+                for (int x = c - 2; x < c + w + 2 && ok; x++) ok = open_to(x, D + 4);
+                for (int x = c; x < c + w && ok; x++)
+                    for (int r = 0; r < D && ok; r++) ok = grid[size_t(r) * size_t(C) + size_t(x)] == bg;
+                if (ok) break;
+            }
+            if (!ok) {
+                c++;
+                continue;
+            }
+            const bool hill = w == 6 || (w == 5 && hr.range(0, 1) == 0);
+            for (int r = 0; r < D; r++) {
+                const int in = hill && r == D - 1 ? 1 : 0;
+                const bool corner = r == D - 1 || (hill && r == D - 2);
+                for (int x = in; x < w - in; x++) {
+                    int b = 0x16;
+                    if (corner && x == in) b = 0x1a;
+                    else if (corner && x == w - 1 - in) b = 0x19;
+                    else if (soft && !corner && r > 0 && x > 0 && x < w - 1) b = 0x11;
+                    grid[size_t(r) * size_t(C) + size_t(c + x)] = uint8_t(b);
+                }
+            }
+            for (int k = c / kCols; k <= (c + w) / kCols && k < screens; k++) {
+                std::vector<uint8_t>& v = lists[size_t(k)];
+                const size_t o = v.empty() ? 0 : plain_at(v);
+                for (size_t e = o + 1; o < v.size() && e + 3 < v.size() && e < o + 1 + 4 * size_t(v[o]); e += 4) {
+                    const int x0 = k * 256 + v[e + 2];
+                    if (x0 + 16 > c * 16 && x0 < (c + w) * 16 && v[e + 1] < D * 16) v[e + 1] = uint8_t(D * 16 + 16);
+                }
+            }
+            hung++;
+            c += w + hr.range(12, 24);
+        }
+        if (std::getenv("AK_HANGING_DEBUG")) fprintf(stderr, "hanging: seed %u stage %d level %d screens %d rocks %d\n", seed, index + 1, level, screens, hung);
+    }
     if (!arena || walled) {
         std::vector<int> under(256, 0);
         for (int r = 0; r < kRows; r++)
@@ -7196,6 +7326,7 @@ void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder
         auto can_move = [&](int r0, int c0, int r2, int c2) {
             const int s = c2 > c0 ? 1 : -1, dx = std::abs(c2 - c0), dy = r0 - r2, k = dy < 0 ? -dy : 0;
             if (dx == 0 || dy > 4 || dx > (dy == 4 ? 2 : dy == 3 ? 5 : dy >= 0 ? 7 : std::min(9, 7 + k / 2))) return false;
+            if (walk_gentle && (dy > 2 || dx > 4)) return false;
             if (dy == 4 && !(standc(r0, c0 - s) && full(r0 - 1, c0 - s))) return false;
             if (dy < 0 && dx <= std::min(7, 2 + k)) {
                 bool ok = true;

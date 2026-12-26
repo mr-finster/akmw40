@@ -695,7 +695,9 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
         const int desc = lv >= 1 && lv < 32 ? rom16(size_t(sym::rom_LevelDescriptorPointerTable) + 2 * size_t(lv - 1)) : -1;
         const int desc_layout = desc >= 0 ? rom16(size_t(desc) + 1) : -1;
         const bool foreign = layout && desc_layout > 0 && layout != desc_layout;
-        const bool wet = !foreign && (lv == 1 || lv == 3 || lv == 4 || lv == 5 || lv == 9 || lv == 17);
+        static const bool shaft_wet_old = getenv("AK_SHAFT_WET_OLD") != nullptr;
+        const bool made_shaft = lv == 1 && opt.run_stage >= 0 && !shaft_wet_old;
+        const bool wet = !foreign && !made_shaft && (lv == 1 || lv == 3 || lv == 4 || lv == 5 || lv == 9 || lv == 17);
         for (int i = 0; i < 32 && wet; i++)
             if ((l0.cram[i] & 63) == 0x38 && water_top[i] < 1 << 20 && wide.locked)
                 f.water_y = std::min(f.water_y, water_top[i] - wide.cam_y);
@@ -822,6 +824,13 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     f.far_rgb = far_rgb;
     f.megadrive = art != nullptr;
     f.scenery = art && f.display_on ? art->backdrop(l0.cram[dom], m.ram[sym::v_level & 0x1fff]) : nullptr;
+    if (static const bool dom_debug = getenv("AK_DOM_DEBUG") != nullptr; dom_debug)
+    {
+        fprintf(stderr, "dom: frame %d level %d colour %02x scenery %d", int(rec.frame), m.ram[sym::v_level & 0x1fff], l0.cram[dom] & 63, f.scenery ? f.scenery->level : -1);
+        for (int i = 0; i < 32; i++)
+            if (count[i] * 20 > count[dom] || i == dom) fprintf(stderr, " %d:%02x=%d%s", i, l0.cram[i] & 63, count[i], art && art->backdrop(l0.cram[i], m.ram[sym::v_level & 0x1fff]) ? "*" : "");
+        fprintf(stderr, "\n");
+    }
     static const bool crashwater_old = getenv("AK_CRASHWATER_OLD") != nullptr;
     const bool lf2_crash = !crashwater_old && art && f.display_on && wide.locked && m.ram[sym::v_level & 0x1fff] == 5 &&
                            (l0.cram[dom] & 63) == 0x38;
@@ -1329,18 +1338,23 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     std::vector<int> wall_blocks;
     if (vertical || rooms) {
         std::unordered_map<uint64_t, std::pair<int, int>> count;
-        auto edge_block = [&](int bx, int by) {
+        static const bool shaft_rock_old = getenv("AK_SHAFT_ROCK_OLD") != nullptr;
+        auto edge_block = [&](int bx, int by, bool some) {
+            int back = 0;
             for (int ty = 0; ty < 2; ty++)
                 for (int tx = 0; tx < 2; tx++) {
                     const int e = wide.entry((bx >> 3) + tx, (by >> 3) + ty);
-                    if (e < 0 || !(e & 0x8000) || has_sky(e)) return false;
+                    if (e < 0 || !(e & 0x8000) || (!some && has_sky(e))) return false;
+                    for (int py = 0; some && py < 8; py++)
+                        for (int px = 0; px < 8; px++)
+                            back += (l0.cram[tpw(uint16_t(e & 0x1ff), px, py) | ((e & 0x800) ? 16 : 0)] & 63) == (l0.cram[dom] & 63);
                 }
-            return true;
+            return back <= 85;
         };
-        if (vertical && !rooms)
+        for (int some = 0; some < (shaft_rock_old || opt.run_stage < 0 ? 1 : 2) && vertical && !rooms && count.empty(); some++)
             for (int r = 0; r + 1 < wide.map->rows; r += 2)
                 for (int c : {f.room_x0 / 8, f.room_x1 / 8 - 2}) {
-                    if (c < 0 || !edge_block(c * 8, r * 8)) continue;
+                    if (c < 0 || !edge_block(c * 8, r * 8, some != 0)) continue;
                     uint64_t k = 0;
                     for (int q = 0; q < 4; q++) k = k << 16 | uint64_t(wide.entry(c + (q & 1), r + q / 2) & 0xffff);
                     auto& v = count[k];

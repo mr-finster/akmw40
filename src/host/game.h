@@ -129,6 +129,9 @@ struct Game {
     void rewind_push(uint8_t p1, uint8_t p2, bool pause);
     void make_food_icons(const std::vector<uint8_t>& r);
     void run_step();
+    uint8_t life_lost_gs_ = 0;
+    bool life_lost_seen_ = false;
+    int in_block_frames_ = 0;
     struct StageMade {
         uint32_t seed = 0;
         int stage = -1, length = 0;
