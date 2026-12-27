@@ -18,7 +18,7 @@ def tiles(a, st, tag):
     v = [int(x) for x in t[-1][7 + len(P):7 + len(P) + 896]]
     up = int(t[-1][-1][1:]) // 8
     at = lambda r, c: v[(r + up) % 28 * 32 + c]
-    return [[at(r, c) >> 5 == 4 for c in range(32)] for r in range(24)], [(r + up) % 28 * 32 + c for r in range(24) for c in range(32) if at(r, c) >> 5 > 4]
+    return [[at(r, c) >> 5 in (4, 5) for c in range(32)] for r in range(24)], [(r + up) % 28 * 32 + c for r in range(24) for c in range(32) if at(r, c) >> 5 > 5]
 
 def ways(s):
     w = []

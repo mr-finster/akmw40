@@ -664,6 +664,57 @@ bool vertical_stage(uint32_t seed, int index) {
 }
 
 namespace {
+bool shaft_foot_old() {
+    static const bool old = std::getenv("AK_SHAFT_FOOT_OLD") != nullptr;
+    return old;
+}
+constexpr int kFootRow = 10;
+void shaft_foot_blocks(std::vector<std::vector<uint8_t>>& made, int N, int rock, bool box, const std::vector<uint8_t>& solid, uint32_t seed, int index) {
+    if (shaft_foot_old()) return;
+    Rng fr{uint64_t(seed) * 0xd1342543de82ef95ull ^ uint64_t(index + 1) * 0x9e3779b97f4a7c15ull ^ 0xf007ull};
+    const int g = kFootRow;
+    for (int k = 0; k < 2 && (rock >= 0 || box); k++) {
+        std::vector<uint8_t>& sc = made[size_t(N + k)];
+        const int x0 = k ? 1 : 2, x1 = k ? 6 : 13;
+        const int kind = fr.range(0, 2), w = kind == 2 ? fr.range(3, 4) : fr.range(1, 3), ht = kind == 2 ? 1 : fr.range(1, 2);
+        const int x = fr.range(x0, x1 - w + 1), y = kind == 2 ? 6 : g - ht;
+        bool ok = true;
+        for (int xx = std::max(0, x - 1); xx <= std::min(kCols - 1, x + w) && ok; xx++) {
+            ok = solid[sc[size_t(g * kCols + xx)]];
+            for (int yy = std::max(0, y - 3); yy < g && ok; yy++) ok = !solid[sc[size_t(yy * kCols + xx)]];
+        }
+        if (!ok) continue;
+        const int star = box && (rock < 0 || fr.range(0, 2)) ? fr.range(0, w * ht - 1) : -1;
+        for (int i = 0; i < w * ht; i++) sc[size_t((y + i / w) * kCols + x + i % w)] = uint8_t(rock < 0 || i == star ? 3 : rock);
+    }
+}
+void shaft_foot_creatures(const std::vector<std::vector<uint8_t>>& made, std::vector<std::vector<uint8_t>>& lists, int N, const std::vector<uint8_t>& solid,
+                          const std::vector<std::array<uint8_t, 4>>& flyers, const std::vector<std::array<uint8_t, 4>>& walkers,
+                          const std::vector<int>& walk_gap, uint32_t seed, int index) {
+    if (shaft_foot_old()) return;
+    Rng fr{uint64_t(seed) * 0xd1342543de82ef95ull ^ uint64_t(index + 1) * 0x9e3779b97f4a7c15ull ^ 0xc4ea7ull};
+    const int g = kFootRow;
+    std::vector<std::array<uint8_t, 4>> who;
+    for (const auto& e : walkers)
+        if (e[0] != 0x2c && walk_gap[e[0]] > 0) who.push_back(e);
+    const bool walk = !who.empty();
+    if (!walk) who = flyers;
+    std::vector<uint8_t>& v = lists[size_t(N)];
+    const std::vector<uint8_t>& sc = made[size_t(N)];
+    for (int n = index >= 5 ? 2 : 1, t = 0; n > 0 && t < 60 && !who.empty(); t++) {
+        const auto& e = who[size_t(fr.range(0, int(who.size()) - 1))];
+        const int x = fr.range(4, 13), y = walk ? 16 * g - walk_gap[e[0]] : 16 * fr.range(6, 8);
+        const int up = is_frog(e[0]) ? 5 : 3;
+        bool clear = y >= 8;
+        for (int xx = x - 1; xx <= x + 1 && clear; xx++)
+            for (int yy = g - up; yy < g && clear; yy++) clear = !solid[sc[size_t(yy * kCols + xx)]];
+        if (e[0] == 0x57 && v[0] > 0 && v[1] == 0x57) continue;
+        if (!clear || on_one(v, x * 16, y) || !shaft_room(lists, N)) continue;
+        v[0]++;
+        for (uint8_t b : {e[0], uint8_t(y), uint8_t(x * 16), e[3]}) v.push_back(b);
+        n--;
+    }
+}
 constexpr size_t kNoCol = 0x30, kNoScreen = 0x50;
 
 void fit_lists(std::vector<std::vector<uint8_t>>& lists, const std::vector<int>& own, size_t room) {
@@ -1136,6 +1187,7 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
     auto put16 = [&](size_t o, uint16_t v) { bk[o] = uint8_t(v & 0xff), bk[o + 1] = uint8_t(v >> 8); };
     size_t at = 0x60;
     std::vector<uint16_t> sa(size_t(N + 2));
+    shaft_foot_blocks(made, N, rockb, have_box, s.solid, seed, index);
     for (auto& sc : made) wall_in_boxes(sc, kCols, 0, kRows - 1, s.solid, s.flags);
     for (int k = 0; k < N + 2; k++) {
         std::vector<uint8_t> p;
@@ -1175,8 +1227,17 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
         }
     for (int k = 1; k <= 8 && !walkers.empty(); k++)
         for (int n = rng.range(flyers.empty() ? 1 : index / 6, 2 + index / 4), t = 0; n > 0 && t < 40; t++) {
-            const auto& wk = walkers[size_t(rng.range(0, int(walkers.size()) - 1))];
+            const auto* wp = &walkers[size_t(rng.range(0, int(walkers.size()) - 1))];
             const int x = rng.range(3, 12), y = rng.range(3, kRows - 1);
+            static const bool shaft_plant_old = std::getenv("AK_SHAFT_PLANT_OLD") != nullptr;
+            if (!shaft_plant_old && (*wp)[0] == 0x2c) {
+                std::vector<const std::array<uint8_t, 4>*> on_foot;
+                for (const auto& w : walkers)
+                    if (w[0] == 0x3e) on_foot.push_back(&w);
+                if (on_foot.empty()) continue;
+                wp = on_foot[size_t(x + y) % on_foot.size()];
+            }
+            const auto& wk = *wp;
             const std::vector<uint8_t>& sc = made[size_t(k)];
             if (!s.solid[sc[size_t(y * kCols + x)]]) continue;
             bool clear = true;
@@ -1191,6 +1252,7 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
             n--;
         }
     lists[NL - 1] = {0x84, 0x44, 0x80, 0xa0, 0x00, 0x00};
+    shaft_foot_creatures(made, lists, N, s.solid, flyers, walkers, walk_gap, seed, index);
     int shaft_float = 0;
     std::string first_float;
     for (int k = 1; k <= 8; k++) {
@@ -1304,6 +1366,14 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
             return false;
         }
     }
+    static const char* lake_s = std::getenv("AK_SHAFT_LAKE");
+    const uint32_t lh = (seed * 2654435761u) ^ (uint32_t(index + 3) * 2246822519u);
+    bool lake = lake_s ? atoi(lake_s) != 0 : ((lh ^ (lh >> 13)) >> 4) % 2 == 0 && !shaft_foot_old();
+    std::vector<std::vector<uint8_t>> tail(2);
+    if (lake) {
+        const uint16_t rowp = r.w(r.off(bank, r.w(d + 1)));
+        for (int k = 0; k < 2; k++) lake = lake && unpack(r, r.off(bank, r.w(r.off(bank, uint16_t(rowp + 2 * (k + 1))))), tail[size_t(k)]);
+    }
     auto S = [&](int y, int x) -> int { return scr[size_t(y / kRows)][size_t((y % kRows) * kCols + x)]; };
     std::vector<int> cnt(256, 0);
     for (int y = 0; y < RS; y++)
@@ -1410,7 +1480,7 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
             for (int x = 0; x < kCols; x++) g[size_t(y * kCols + x)] = S(y, x);
         std::vector<uint8_t> m(size_t(RS * kCols), 0);
         int wl = std::max(1, wall_w(y0g - 1, false)), wr = std::max(1, wall_w(y0g - 1, true));
-        const int wl1 = 2, wr1 = 2;
+        const int wl1 = lake ? std::max(1, wall_w(y1g, false)) : 2, wr1 = lake ? std::max(1, wall_w(y1g, true)) : 2;
         int next = y0g + rng.range(2, 4);
         static const bool shaft_old_mt = std::getenv("AK_SHAFT_OLD") != nullptr;
         if (!shaft_old_mt) {
@@ -1578,7 +1648,11 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
                     if (st.b[size_t(yy * st.w + xx)] != bg) g[size_t((y + yy) * kCols + x + xx)] = st.b[size_t(yy * st.w + xx)];
         }
         bot.assign(size_t(kRows * W2), bg);
-        {
+        if (lake) {
+            for (int y = 0; y < kRows; y++)
+                for (int x = 0; x < W2; x++)
+                    bot[size_t(y * W2 + x)] = x < kCols ? S(y1g + y, x) : tail[size_t(x / kCols - 1)][size_t(y * kCols + x % kCols)];
+        } else {
             std::vector<uint8_t> mb(size_t(kRows * W2), 0);
             for (int y = 0; y < kRows; y++)
                 for (int x = 0; x < W2; x++) {
@@ -1638,6 +1712,8 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
         const Flow f = flow(so, de, RS, kCols, start);
         bool reach = false;
         for (int x = 0; x < kCols && !reach; x++) reach = f.seen[size_t((RS - 2) * kCols + x)] != 0;
+        if (lake)
+            for (int i = y1g * kCols; i < RS * kCols && !reach; i++) reach = f.seen[size_t(i)] != 0;
         if (std::getenv("AK_VERT_DEBUG")) fprintf(stderr, "vertical try %d: %s\n", tries, reach ? "down" : "stuck");
         if (!reach) continue;
         made.assign(size_t(N + 2), std::vector<uint8_t>(size_t(kRows * kCols)));
@@ -1657,7 +1733,13 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
     auto put16 = [&](size_t o, uint16_t v) { bk[o] = uint8_t(v & 0xff), bk[o + 1] = uint8_t(v >> 8); };
     size_t at = 0x60;
     std::vector<uint16_t> sa(size_t(N + 2));
-    for (auto& sc : made) wall_in_boxes(sc, kCols, 0, kRows - 1, solid, flg);
+    if (!lake) {
+        int rock1 = -1;
+        for (int b = 4; b < 256; b++)
+            if (b != 10 && solid[size_t(b)] && flg[size_t(b)] == 6 && cnt[size_t(b)] > 0 && (rock1 < 0 || cnt[size_t(b)] > cnt[size_t(rock1)])) rock1 = b;
+        shaft_foot_blocks(made, N, rock1, true, solid, seed, index);
+    }
+    for (size_t k = 0; k < made.size() - (lake ? 3 : 0); k++) wall_in_boxes(made[k], kCols, 0, kRows - 1, solid, flg);
     for (int k = 0; k < N + 2; k++) {
         const std::vector<uint8_t>& s2 = made[size_t(k)];
         std::vector<uint8_t> p;
@@ -1685,9 +1767,11 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
             if (kind_flies(v[q + 1 + 4 * size_t(e)]))
                 birds.push_back({v[q + 1 + 4 * size_t(e)], v[q + 2 + 4 * size_t(e)], v[q + 3 + 4 * size_t(e)], v[q + 4 + 4 * size_t(e)]});
     }
-    own[9] = own[10] = own[11] = 0;
-    lists[9] = lists[10] = {0};
-    lists[11] = {0x84, 0x44, 0x80, 0xa0, 0x00, 0x00};
+    if (!lake) {
+        own[9] = own[10] = own[11] = 0;
+        lists[9] = lists[10] = {0};
+        lists[11] = {0x84, 0x44, 0x80, 0xa0, 0x00, 0x00};
+    }
     if (!std::getenv("AK_STORM_SHAFT_OLD")) birds.erase(std::remove_if(birds.begin(), birds.end(), [](const auto& f) { return is_storm(f[0]); }), birds.end());
     StormClouds storm;
     for (int k = 1; k <= 8 && !birds.empty(); k++) {
@@ -1709,6 +1793,7 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
         }
         lists[size_t(k)] = v;
     }
+    if (!lake) shaft_foot_creatures(made, lists, N, solid, birds, {}, std::vector<int>(256, 0), seed, index);
     const int e0 = 3 * 0x4000 - kEntityRoom;
     const uint16_t ea = uint16_t(0x8000 + (e0 & 0x3fff));
     size_t q = size_t(e0) + 2 * NL;
@@ -1736,7 +1821,7 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
         out->screens = N + 2;
         out->joins = N;
         out->summary = "level 1 tiles, down a shaft of " + std::to_string(N) + " screens (made in " + std::to_string(tries) + (tries == 1 ? " try" : " tries") +
-                       "), out across a dry bottom to the rice ball";
+                       (lake ? "), out across its lake to the rice ball" : "), out across a dry bottom to the rice ball");
     }
     return true;
 }
@@ -4214,6 +4299,56 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                     if (std::getenv("AK_CASTLE_FILL2")) fprintf(stderr, "fill2: seed %u stage %d room %d,%d: %02x x %d y %d\n", seed, index + 1, rr, cc, put[0], put[2], put[1]);
                 }
         }
+        static const bool ghosts_new = std::getenv("AK_CASTLE_GHOSTS_OLD") == nullptr;
+        if (dnew && ghosts_new && solid[8] && flg[8] == 5) {
+            Rng gt{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0x2545f4914f6cdd1dull ^ 0x6057ull};
+            struct Spot { int k, x; };
+            std::vector<Spot> spots;
+            const int f = kRows - 1;
+            std::vector<int> ks;
+            for (size_t i = 1; i + 1 < path.size(); i++)
+                if (path[i + 1].first >= path[i].first && !(path[i].first == 1 && path[i].second == 1)) ks.push_back(path[i].first * W + path[i].second);
+            for (const auto& q : sides) ks.push_back(q.first * W + q.second);
+            for (const int k : ks) {
+                if (no_stand[size_t(k)] || shower_at[size_t(k)]) continue;
+                const std::vector<uint8_t>& m = cb[size_t(k)];
+                if (m.size() < size_t(kRows * kCols)) continue;
+                auto Bk = [&](int y, int x) { return int(m[size_t(y * kCols + x)]); };
+                auto open = [&](int y, int x) { return !solid[size_t(Bk(y, x))]; };
+                for (int x = 4; x < kCols - 4; x++) {
+                    bool ok = true;
+                    for (int xx = x - 1; xx <= x + 1 && ok; xx++) {
+                        ok = !open(f, xx) && flg[size_t(Bk(f, xx))] == 4;
+                        for (int y = f - 3; y < f && ok; y++) ok = Bk(y, xx) == bg;
+                    }
+                    for (int xx = std::max(1, x - 2); xx <= std::min(kCols - 2, x + 2) && ok; xx++) {
+                        for (int y = f - 3; y <= f && ok; y++) ok = flg[size_t(Bk(y, xx))] != 3;
+                    }
+                    const std::vector<uint8_t>& lv = lists[size_t(k)];
+                    const size_t q = plain_at(lv);
+                    for (int e = 0; q < lv.size() && e < lv[q] && q + 4 + 4 * size_t(e) < lv.size() && ok; e++)
+                        ok = std::abs(int(lv[q + 3 + 4 * size_t(e)]) - x * 16) >= 24 || lv[q + 2 + 4 * size_t(e)] < 96;
+                    if (ok) spots.push_back({k, x});
+                }
+            }
+            for (int i = int(spots.size()) - 1; i > 0; i--) std::swap(spots[size_t(i)], spots[size_t(gt.range(0, i))]);
+            std::vector<Spot> put;
+            const int want = gt.range(4, 6);
+            for (int most = 1; most <= 3 && int(put.size()) < want; most++)
+                for (const Spot& sp : spots) {
+                    if (int(put.size()) >= want) break;
+                    int here = 0;
+                    bool near = false;
+                    for (const Spot& u : put) here += u.k == sp.k, near |= u.k == sp.k && std::abs(u.x - sp.x) < 2;
+                    if (here >= most || near) continue;
+                    put.push_back(sp);
+                }
+            for (const Spot& sp : put) {
+                cb[size_t(sp.k)][size_t(f * kCols + sp.x)] = 8;
+                if (std::getenv("AK_CASTLE_GHOSTS")) fprintf(stderr, "ghost tile: seed %u stage %d L%d room %d,%d x %d\n", seed, index + 1, L, sp.k / W, sp.k % W, sp.x);
+            }
+            if (std::getenv("AK_CASTLE_GHOSTS")) fprintf(stderr, "ghost tiles: seed %u stage %d L%d: %zu of %d, spots %zu, rooms %zu\n", seed, index + 1, L, put.size(), want, spots.size(), path.size());
+        }
         if (std::getenv("AK_CASTLE_SIDES"))
             { fprintf(stderr, "castle sides L%d seed %u: %zu\n", L, seed, sides.size()); for (const auto& q : sides) fprintf(stderr, "castle side %d %d%s\n", q.second, q.first, sidek[size_t(q.first * W + q.second)] == 1 ? " end" : ""); }
         {
@@ -6333,6 +6468,53 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
         }
         if (std::getenv("AK_HANGING_DEBUG")) fprintf(stderr, "hanging: seed %u stage %d level %d screens %d rocks %d\n", seed, index + 1, level, screens, hung);
     }
+    static const bool top_swim_old = std::getenv("AK_TOP_SWIM_OLD") != nullptr;
+    if (water && !arena && !top_swim_old) {
+        Rng tr{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0xbf58476d1ce4e5b9ull ^ 0xf154ull};
+        const int big = drawn_here(0x2e) ? 0x2e : drawn_here(0x23) ? 0x23 : 0x30;
+        auto count = [&](int k) {
+            if (k < 0 || k >= int(lists.size()) || lists[size_t(k)].empty()) return 0;
+            const size_t o = plain_at(lists[size_t(k)]);
+            return o < lists[size_t(k)].size() ? int(lists[size_t(k)][o]) : 0;
+        };
+        int put = 0, moved = 0;
+        for (int k = 1; k + 1 < screens; k++) {
+            std::vector<uint8_t>& v = lists[size_t(k)];
+            const size_t o = plain_at(v);
+            if (o >= v.size()) continue;
+            const bool full = count(k) >= 6 || count(k) + count(k - 1) >= 10 || count(k) + count(k + 1) >= 10;
+            int t = tr.range(0, 1) ? big : 0x30, from = -1;
+            if (full) {
+                for (int e = 0; e < v[o]; e++) {
+                    const uint8_t* p = &v[o + 1 + 4 * size_t(e)];
+                    if ((p[0] == 0x30 || p[0] == big) && p[1] >= 80 && (from < 0 || (p[0] == t && v[o + 1 + 4 * size_t(from)] != t))) from = e;
+                }
+                if (from < 0) continue;
+                t = v[o + 1 + 4 * size_t(from)];
+            }
+            for (int tries2 = 0; tries2 < 24; tries2++) {
+                const int x = tr.range(1, kCols - 3), y = t == 0x23 ? 48 + 8 * tr.range(0, 1) : t == 0x2e ? 28 : 8 + 2 * tr.range(0, 1);
+                bool ok = true;
+                for (int c = k * kCols + x - 1; c <= k * kCols + x + 2 && ok; c++)
+                    for (int rr = 0; rr <= (y + (t == 0x2e ? 40 : 24)) / 16 && ok; rr++) ok = c < C && grid[size_t(rr) * size_t(C) + size_t(c)] == bg;
+                for (int e = 0; e < v[o] && ok; e++) {
+                    if (e == from) continue;
+                    const uint8_t* p = &v[o + 1 + 4 * size_t(e)];
+                    ok = std::abs(int(p[2]) - x * 16) >= 32 || std::abs(int(p[1]) - y) >= 32;
+                }
+                if (!ok) continue;
+                if (from >= 0) {
+                    v[o + 2 + 4 * size_t(from)] = uint8_t(y), v[o + 3 + 4 * size_t(from)] = uint8_t(x * 16), moved++;
+                    break;
+                }
+                const uint8_t e4[4] = {uint8_t(t), uint8_t(y), uint8_t(x * 16), 0};
+                v.insert(v.begin() + long(o + 1 + 4 * size_t(v[o])), e4, e4 + 4);
+                v[o]++, put++;
+                break;
+            }
+        }
+        if (std::getenv("AK_TOP_SWIM")) fprintf(stderr, "top: seed %u stage %d level %d screens %d put %d moved %d\n", seed, index + 1, level, screens, put, moved);
+    }
     if (!arena || walled) {
         std::vector<int> under(256, 0);
         for (int r = 0; r < kRows; r++)
@@ -8006,6 +8188,26 @@ Verdict check_stage(const std::vector<uint8_t>& rom, const Stage& st) {
             if (punch) far_c = fc, far_r = fr;
             got_fc = fc;
             if (reached) break;
+        }
+        if (!reached && shaft && m.R > kRows) {
+            const int top = m.R - kRows, sb = m.at(top, 1);
+            if (sb >= 0 && !m.solid[size_t(sb)] && m.flags[size_t(sb)] == 1) {
+                std::vector<uint8_t> sn(size_t(N), 0);
+                std::vector<int> q;
+                for (int i = top * m.C; i < N; i++)
+                    if (seen[size_t(i)]) sn[size_t(i)] = 1, q.push_back(i);
+                for (size_t i = 0; i < q.size() && !reached; i++) {
+                    const int rr = q[i] / m.C, cc = q[i] % m.C;
+                    reached = std::abs(rr - goal_r) <= 1 && std::abs(cc - goal_c) <= 1;
+                    const int nb[4][2] = {{rr - 1, cc}, {rr + 1, cc}, {rr, cc - 1}, {rr, cc + 1}};
+                    for (auto& n : nb) {
+                        if (n[0] < top || n[0] >= m.R || n[1] < 0 || n[1] >= m.C || sn[size_t(n[0] * m.C + n[1])]) continue;
+                        const int b = m.at(n[0], n[1]);
+                        if (b < 0 || (m.solid[size_t(b)] && !breakable(b))) continue;
+                        sn[size_t(n[0] * m.C + n[1])] = 1, q.push_back(n[0] * m.C + n[1]);
+                    }
+                }
+            }
         }
         if (reached && !castle && !shaft) {
             const int far_on = goal_c < 0 ? got_fc : leftward ? std::max(got_fc, goal_c + 1) : std::min(got_fc, goal_c - 1);
