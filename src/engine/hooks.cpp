@@ -137,6 +137,17 @@ void flamebehind(Ctx& e, const PatchSite&) {
     else e.z.f &= uint8_t(~0x40);
 }
 
+void flamerooms(Ctx& e, const PatchSite&) {
+    uint8_t* ram = e.m.ram;
+    const int sp = int16_t(ram[sym::v_verticalScrollSpeed & 0x1fff] | ram[(sym::v_verticalScrollSpeed + 1) & 0x1fff] << 8);
+    if (!sp) return;
+    auto f = [&](int o) -> uint8_t& { return ram[uint16_t(e.z.ix + o) & 0x1fff]; };
+    int y = (f(0x1e) << 8 | f(0x18)) - sp;
+    if (y < 0) y += 0xc000, f(0x19)--;
+    else if (y >= 0xc000) y -= 0xc000, f(0x19)++;
+    f(0x1e) = uint8_t(y >> 8), f(0x18) = uint8_t(y);
+}
+
 int boat_dive_width = 0;
 int boat_dive_below = 16;
 
@@ -153,6 +164,12 @@ void boatdive_list(Ctx& e, const PatchSite&) {
 
 void footrespawn(Ctx& e, const PatchSite&) {
     if (e.z.a == 13 && e.m.rom[size_t(sym::rom_levelSpawnStates) + 12] == 0) e.z.a = 0;
+}
+
+void watersong(Ctx& e, const PatchSite&) {
+    const int level = e.m.ram[sym::v_level & 0x1fff];
+    if (level < 1 || level > 17 || e.m.rom[size_t(sym::rom_levelSpawnStates) - 1 + size_t(level)] != 0) return;
+    if (e.m.rom[size_t(sym::rom_levelSongs) - 1 + size_t(level)] == 0x88) e.z.a = 0x88;
 }
 
 void ringswitch(Ctx& e, const PatchSite&) {

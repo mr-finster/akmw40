@@ -51,10 +51,13 @@ void boatdive_list(Ctx& e, const PatchSite& s);
 
 void footrespawn(Ctx& e, const PatchSite& s);
 
+void watersong(Ctx& e, const PatchSite& s);
+
 void ringswitch(Ctx& e, const PatchSite& s);
 
 void flamescroll(Ctx& e, const PatchSite& s);
 void flamebehind(Ctx& e, const PatchSite& s);
+void flamerooms(Ctx& e, const PatchSite& s);
 
 void coins_asked(Ctx& e, const PatchSite& s);
 void coins_engine(Ctx& e, const PatchSite& s);

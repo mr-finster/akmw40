@@ -32,6 +32,45 @@ def ways(s):
         w += [(side, x, y) for x in xs if x - 8 not in xs or x + 8 not in xs or x % 32 == 0]
     return w
 
+FLAMES = [f'{0xc300 + 32 * e + o:x}' for e in range(6, 30) for o in (0, 9, 0xa, 0x19, 0x1a)]
+
+def flames(row):
+    v = [int(x) for x in row[7 + len(P):7 + len(P) + len(FLAMES)]]
+    f = [v[i:i + 5] for i in range(0, len(v), 5) if v[i] == 0x3d]
+    return sum(not (q[1] | q[2]) for q in f), sum(bool(q[3] | q[4]) for q in f)
+
+def flame_check(a, sg, D, rooms):
+    lost = came = ways_out = 0
+    for r, st in sorted(rooms.items()):
+        t, _ = run(a, ['--state', st, '--invincible'], 12, f'{D}/fl.tr', FLAMES)
+        on, off = flames(t[-1])
+        if off:
+            lost += off
+            print(f'{sg}: room {r[0]},{r[1]}: {off} circling flames a screen off')
+        if not on: continue
+        s, br = tiles(a, st, f'{D}/fl')
+        for side in 'LRUD':
+            w = next((q for q in ways(s) if q[0] == side and not (r[1] == 0 and side == 'U')), None)
+            if w is None: continue
+            left = []
+            for clear in (False, True):
+                go = ['--state', st, '--invincible', '--poke', f'1:C30C:{w[1]:02x}:2', '--poke', f'1:C30E:{w[2]:02x}:2']
+                for c in br: go += ['--poke', f'1:{0xc801 + 2 * c:x}:00:1']
+                if clear: go += sum([['--poke', f'1:{0xc300 + 32 * e + b:x}:00:1'] for e in range(6, 16) for b in range(32)], [])
+                if side in 'LR': go += ['--poke', '1:C31A:01:1', '--press', f'1:{side}:14']
+                elif side == 'U': go += ['--poke', '1:C31A:03:2', '--poke', '1:C30F:00:1', '--poke', '2:C312:fc:3', '--poke', '2:C311:00:3', '--poke', '1:C314:00:8']
+                else: go += ['--poke', '1:C31A:01:1', '--poke', '1:C30F:00:1']
+                t, _ = run(a, go + ['--fast'], 130, f'{D}/fl.tr', FLAMES)
+                b = next((k for k in range(1, len(t)) if int(t[k][SCR]) & 15), None)
+                e = None if b is None else next((k for k in range(b, len(t)) if not int(t[k][SCR]) & 15), None)
+                left.append(None if e is None else flames(t[min(e + 5, len(t) - 1)])[0])
+            if None in left: continue
+            ways_out += 1
+            if left[0] > left[1]:
+                came += 1
+                print(f'{sg}: out of room {r[0]},{r[1]} by {side}: {left[0] - left[1]} circling flames come along')
+    print(f'{sg}: {ways_out} ways out of rooms with flames, {came} with one coming along; {lost} flames never seen', flush=True)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('stages', nargs='+')
@@ -100,6 +139,7 @@ def main():
                   f': {min(q[2] for q in g)}-{max(q[2] for q in g)} frames after the screen stops' + (', lives if he moves' if all(q[3] for q in g) else ', NO WAY OUT'))
         print(f'{sg}: rooms', ' '.join(f'{r[0]},{r[1]}' for r in sorted(rooms)))
         print(f'{sg}: {len(rooms)} rooms, {n} ways in, {len(bad)} deadly ({len(groups)} openings), {sum(not q[5] for q in bad)} with no way out', flush=True)
+        flame_check(a, sg, D, rooms)
         total += len(bad)
     print(f'{total} deadly in all')
 

@@ -1,0 +1,4 @@
+patch watersong
+hook exitMapState+0x159 watersong
+hook initMapState+0x228 watersong
+hook updateLifeLostState+0x192 watersong

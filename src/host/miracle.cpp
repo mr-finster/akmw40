@@ -3161,6 +3161,7 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                                 for (int x = s0 - 1; x <= s0 + w && ok; x++) ok = solid[size_t(B(0, x))] != 0;
                             for (int x = std::max(1, s0 - 3); x <= std::min(kCols - 2, s0 + w + 2) && ok && pithole_new; x++)
                                 ok = solid[size_t(B(kRows - 1, x))] || flg[size_t(B(kRows - 1, x))] == 3;
+                            for (int x = std::max(0, s0 - 4); x <= std::min(kCols - 1, s0 + w + 3) && ok; x++) ok = B(f, x) != spike;
                             for (int x = s0 - 3; x <= s0 + w + 2 && ok; x++)
                                 for (int y = f - 5; y <= f - 1 && ok; y++)
                                     if (x >= 0 && x < kCols && y >= 0) ok = !(solid[size_t(B(y, x))] && (flg[size_t(B(y, x))] == 6 || flg[size_t(B(y, x))] == 7));
@@ -3229,7 +3230,22 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 wall_in_boxes(m, kCols, 1, kRows - 2, solid, flg);
                 if (!goal) {
                     const int ladder = L == 11 ? 0xe2 : 0x52;
-                    const int cap = L == 11 ? 0xe3 : -1;
+                    static const bool cap_old = std::getenv("AK_LADDER_CAP_OLD") != nullptr;
+                    const int cap = L == 11 ? 0xe3 : cap_old ? -1 : 0x51;
+                    if (L == 16 && !cap_old)
+                        for (int x = 1; x < kCols - 1; x++)
+                            for (int y = 2; y < kRows - 4; y++) {
+                                if (B(y, x) != cap) continue;
+                                bool high = false;
+                                for (int xx = std::max(1, x - 4); xx <= std::min(kCols - 2, x + 4) && !high; xx++) {
+                                    int k = kRows - 2;
+                                    while (k > y && xx != x && solid[size_t(B(k, xx))] && flg[size_t(B(k, xx))] == 4) k--;
+                                    high = k <= kRows - 6 && !solid[size_t(B(k, xx))];
+                                }
+                                bool clear = high;
+                                for (int k = y + 1; k < kRows - 1 && clear; k++) clear = B(k, x) == bg || B(k, x) == ladder;
+                                for (int k = y + 1; k < kRows - 1 && clear; k++) B(k, x) = uint8_t(ladder);
+                            }
                     for (int x = 0; x < kCols; x++)
                         for (int y = 1; y < kRows - 1; y++) {
                             if (B(y, x) != ladder) continue;
@@ -3243,10 +3259,18 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                             for (int k = t; k < b && !leads; k++)
                                 for (int xx : {x - 1, x + 1})
                                     if (xx >= 1 && xx <= kCols - 2 && solid[size_t(B(k, xx))] && B(k, xx) != ladder && B(k, xx) != cap) leads = true;
+                            for (int xx = std::max(1, x - 4); xx <= std::min(kCols - 2, x + 4) && !leads && !cap_old; xx++)
+                                for (int k = t; k <= kRows - 5 && !leads; k++)
+                                    leads = xx != x && solid[size_t(B(k, xx))] && flg[size_t(B(k, xx))] == 4 && !solid[size_t(B(k - 1, xx))] &&
+                                            B(k - 1, xx) != ladder && solid[size_t(B(k + 1, xx))] && solid[size_t(B(kRows - 2, xx))];
                             if (!(top_open && foot && b > y && leads))
                                 for (int k = t; k <= b; k++) B(k, x) = uint8_t(bg);
                             y = b;
                         }
+                    if (cap >= 0 && !cap_old)
+                        for (int x = 0; x < kCols; x++)
+                            for (int y = 1; y < kRows - 1; y++)
+                                if (B(y, x) == cap && B(y + 1, x) != ladder) B(y, x) = uint8_t(bg);
                 }
                 if (const char* rd = std::getenv("AK_ROOM_DUMP"); rd && atoi(rd) == rr * 10 + cc) {
                     for (int y = 0; y < kRows; y++) {
@@ -4464,6 +4488,94 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 lists[hk] = {1, who[0], who[1], who[2], who[3]};
             }
         }
+        if (dnew && !std::getenv("AK_POCKETS_OLD")) {
+            int brick = -1;
+            for (const auto& room : cb)
+                for (uint8_t b : room)
+                    if (brick < 0 && solid[size_t(b)] && flg[size_t(b)] == 6) brick = b;
+            const int gk = gr * W + gc;
+            for (int k = 0; k < R * W; k++) {
+                if (k == gk || (L == 16 && k == (gr - 1) * W + gc) || shower_at[size_t(k)]) continue;
+                auto at = [&](int y, int x) -> uint8_t& { return cb[size_t(k)][size_t(y * kCols + x)]; };
+                auto open = [&](int y, int x) { const uint8_t b = at(y, x); return !solid[b] || flg[b] >= 6 || b == 2 || b == 3; };
+                std::vector<int> seen_empty(size_t(kRows * kCols), 0);
+                for (int round = 0; round < 8; round++) {
+                    std::vector<int> part = seen_empty, st;
+                    auto fill = [&](int from, int id) {
+                        int n = 0;
+                        st.assign(1, from), part[size_t(from)] = id;
+                        while (!st.empty()) {
+                            const int i = st.back(), y = i / kCols, x = i % kCols;
+                            st.pop_back(), n++;
+                            for (const auto& q : {std::pair{y - 1, x}, {y + 1, x}, {y, x - 1}, {y, x + 1}})
+                                if (q.first >= 0 && q.second >= 0 && q.first < kRows && q.second < kCols && !part[size_t(q.first * kCols + q.second)] && open(q.first, q.second))
+                                    part[size_t(q.first * kCols + q.second)] = id, st.push_back(q.first * kCols + q.second);
+                        }
+                        return n;
+                    };
+                    bool any = false;
+                    for (int i = 0; i < kRows * kCols; i++) {
+                        const int y = i / kCols, x = i % kCols;
+                        if ((y == 0 || x == 0 || y == kRows - 1 || x == kCols - 1) && open(y, x)) {
+                            any = true;
+                            if (!part[size_t(i)]) fill(i, 1);
+                        }
+                    }
+                    if (!any) break;
+                    int pocket = 0;
+                    for (int i = 0; i < kRows * kCols && !pocket; i++)
+                        if (!part[size_t(i)] && open(i / kCols, i % kCols) && fill(i, 2) >= 6) pocket = 1;
+                        else if (part[size_t(i)] == 2 && !pocket)
+                            for (int& q : part)
+                                if (q == 2) q = 3;
+                    if (!pocket) break;
+                    bool holds = false;
+                    for (int i = 0; i < kRows * kCols && !holds; i++) {
+                        const uint8_t b = at(i / kCols, i % kCols);
+                        holds = part[size_t(i)] == 2 && b != bg && (b == 2 || b == 3 || flg[b] >= 6 || flg[b] == 2);
+                    }
+                    {
+                        const std::vector<uint8_t>& v = lists[size_t(k)];
+                        const size_t o = v.empty() ? 0 : plain_at(v);
+                        for (int i = 0; o < v.size() && i < v[o] && !holds; i++) {
+                            const size_t e = o + 1 + 4 * size_t(i);
+                            holds = e + 3 < v.size() && part[size_t(std::min(kRows - 1, (v[e + 1] + 8) / 16) * kCols + std::min(kCols - 1, (v[e + 2] + 8) / 16))] == 2;
+                        }
+                    }
+                    if (!holds) {
+                        for (int i = 0; i < kRows * kCols; i++)
+                            if (part[size_t(i)] == 2) seen_empty[size_t(i)] = 3;
+                        continue;
+                    }
+                    int by = -1, bx = -1, bw = 0;
+                    for (int y = kRows - 2; y >= 2 && by < 0 && brick >= 0; y--)
+                        for (int w = 1; w <= 2 && by < 0; w++)
+                            for (int x = 1; x + w < kCols - 0 && by < 0; x++) {
+                                bool ok = x - 1 >= 0 && x + w < kCols;
+                                for (int yy = y - 1; yy <= y && ok; yy++) {
+                                    const int a = part[size_t(yy * kCols + x - 1)], b = part[size_t(yy * kCols + x + w)];
+                                    ok = (a == 1 && b == 2) || (a == 2 && b == 1);
+                                    for (int q = 0; q < w && ok; q++) ok = solid[at(yy, x + q)] && flg[at(yy, x + q)] == 4;
+                                }
+                                if (ok) by = y, bx = x, bw = w;
+                            }
+                    if (std::getenv("AK_POCKETS")) fprintf(stderr, "pocket: seed %u L%d room %d,%d %s row %d col %d\n", seed, L, k / W, k % W, by < 0 ? "left shut" : "let into at", by, bx);
+                    if (by >= 0) {
+                        for (int yy = by - 1; yy <= by; yy++)
+                            for (int q = 0; q < bw; q++) at(yy, bx + q) = uint8_t(brick);
+                        continue;
+                    }
+                    std::vector<uint8_t>& v = lists[size_t(k)];
+                    const size_t o = v.empty() ? 0 : plain_at(v);
+                    for (int i = o < v.size() ? int(v[o]) - 1 : -1; i >= 0; i--) {
+                        const size_t e = o + 1 + 4 * size_t(i);
+                        if (e + 3 < v.size() && part[size_t(std::min(kRows - 1, (v[e + 1] + 8) / 16) * kCols + std::min(kCols - 1, (v[e + 2] + 8) / 16))] == 2) v.erase(v.begin() + long(e), v.begin() + long(e + 4)), v[o]--;
+                    }
+                    for (int i = 0; i < kRows * kCols; i++)
+                        if (part[size_t(i)] == 2) at(i / kCols, i % kCols) = uint8_t(wall);
+                }
+            }
+        }
         static const bool easy_old = std::getenv("AK_CASTLE_EASY") != nullptr;
         if (dnew && !easy_old) {
             Rng xt{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0xe7037ed1a0b428dbull ^ 0x4a4dull};
@@ -4536,7 +4648,9 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 }
                 for (int x : {a - 2, a - 1, a + w, a + w + 1})
                     if (!plain(r.k, f0, x) || !air(r.k, f0 - 2, f0 - 1, x, x)) return false;
-                if (!fresh || spikes_in(r.k) + fresh > 8 || !air(r.k, f0 - 3, f0 - 1, a - 1, a + w)) return false;
+                if (!fresh || spikes_in(r.k) + fresh > 8 || !air(r.k, f0 - (w == 2 ? 4 : 5), f0 - 1, a - 1, a + w)) return false;
+                for (int x = std::max(0, a - 4); x <= std::min(kCols - 1, a + w + 3); x++)
+                    if ((x < a || x >= a + w) && !solid[size_t(B(r.k, f0, x))]) return false;
                 for (int x = a - 1; x <= a + w; x++)
                     if (!solid[size_t(B(r.k, 0, x))]) return false;
                 for (int x = std::max(1, a - 3); x <= std::min(kCols - 2, a + w + 2); x++)
@@ -7234,6 +7348,53 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
                 if (std::getenv("AK_NOTCH_DEBUG"))
                     fprintf(stderr, "notch %s: level %d col %d (x %d), %zu deep, walk to col %d (was %d)\n", back ? "put back" : "filled", level, c, c * 16, put.size(), far1, far0);
             }
+        }
+        if (!std::getenv("AK_PIT_ROOF_OLD")) {
+            auto pit = [&](int y, int x) { return !s.solid[GW(y, x)] && flag(GW(y, x)) == 3; };
+            auto reach = [&]() {
+                vm.b.assign(grid.begin(), grid.end());
+                std::vector<uint8_t> seen, broken;
+                foot_walk(vm, false, false, false, -1, std::min(kRows - 1, (sy + 24) / 16), sx / 16, seen, broken);
+                int far = -1;
+                for (int i = 0; i < kRows * C; i++)
+                    if (seen[size_t(i)]) far = std::max(far, i % C);
+                return far;
+            };
+            for (int y = 4; y < kRows; y++)
+                for (int x = 1; x + 1 < C; x++) {
+                    if (!pit(y, x) || pit(y, x - 1) || pit(y - 1, x)) continue;
+                    int w = 0;
+                    while (x + w < C && pit(y, x + w)) w++;
+                    if (w < 2 || w > 5 || x + w >= C || !s.solid[GW(y, x - 1)] || !s.solid[GW(y, x + w)]) continue;
+                    int rim = y;
+                    bool ground = true;
+                    for (int xx : {x - 1, x + w}) {
+                        int top = y;
+                        while (top > 1 && s.solid[GW(top - 1, xx)]) top--;
+                        rim = std::min(rim, top);
+                        for (int q = y; q < kRows; q++) ground = ground && s.solid[GW(q, xx)];
+                    }
+                    if (y - rim > 4 || (style == 1 && !ground)) continue;
+                    const std::vector<uint8_t> was(grid.begin(), grid.end());
+                    bool cut = false;
+                    for (int xx = x - 1; xx <= x + w; xx++) {
+                        if ((with_shop && xx < kCols) || xx >= gen1) continue;
+                        for (int yy = std::max(1, rim - (w == 2 ? 3 : 4)); yy < rim; yy++) {
+                            if (!s.solid[GW(yy, xx)]) continue;
+                            bool hung = false;
+                            for (int q = yy + 1; q < y && !hung; q++) hung = !s.solid[GW(q, xx)];
+                            if (!hung) continue;
+                            GW(yy, xx) = uint8_t(bg);
+                            cut = true;
+                            for (int q = yy + 1; q < y && GW(q, xx) != bg && !s.solid[GW(q, xx)] && flag(GW(q, xx)) <= 1; q++) GW(q, xx) = uint8_t(bg);
+                        }
+                    }
+                    if (!cut) continue;
+                    const int far1 = reach();
+                    std::vector<uint8_t> now(grid.begin(), grid.end());
+                    std::copy(was.begin(), was.end(), grid.begin());
+                    if (far1 >= reach()) std::copy(now.begin(), now.end(), grid.begin());
+                }
         }
         bool force = false;
         int low_last = -1, low_ext = 0, low_up = 0;

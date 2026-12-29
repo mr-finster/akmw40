@@ -15,8 +15,9 @@
   .ui { position: fixed; z-index: 2; }
   #pick { left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: none;
     background: #f2c230; color: #111; border: 0; border-radius: 8px; padding: 12px 18px; font: 600 16px system-ui, sans-serif; }
-  #fs { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); width: 40px; height: 40px;
-    border-radius: 8px; border: 1px solid #fff4; background: #0006; color: #fff; font-size: 20px; line-height: 1; }
+  #fs { right: max(10px, env(safe-area-inset-right)); top: calc(max(6px, env(safe-area-inset-top)) + 13vh); width: 40px; height: 40px;
+    border-radius: 8px; border: 1px solid #fff4; background: #0006; color: #fff; font-size: 20px; line-height: 1; transition: opacity .3s; }
+  #fs.off { opacity: 0; pointer-events: none; }
   #note { left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 130px);
     background: #f2c230; color: #111; border: 0; border-radius: 8px; padding: 8px 14px; font: 600 14px system-ui, sans-serif; }
 </style>
@@ -136,6 +137,19 @@ document.getElementById('fs').addEventListener('click', function () {
   if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
   else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
 });
+var fsHide = 0;
+function fsShow(ms) {
+  var b = document.getElementById('fs');
+  b.classList.remove('off');
+  clearTimeout(fsHide);
+  fsHide = setTimeout(function () { if (romLoaded) { b.classList.add('off'); b.blur(); } else fsShow(1000); }, ms);
+}
+fsShow(6000);
+window.addEventListener('mousemove', function (e) { if (e.movementX || e.movementY) fsShow(2500); });
+window.addEventListener('touchstart', function (e) {
+  var t = e.changedTouches && e.changedTouches[0];
+  if (t && t.clientY < window.innerHeight * 0.3) fsShow(4000);
+}, { capture: true, passive: true });
 
 var Module = {
   canvas: document.getElementById('canvas'),

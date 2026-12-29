@@ -1,3 +1,4 @@
 patch flamescroll
 hook updateCircularFlame+0x57 flamescroll
 hook updateCircularFlame+0x74 flamebehind
+hook updateCircularFlame+0x5c flamerooms

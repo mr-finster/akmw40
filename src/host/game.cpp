@@ -701,6 +701,7 @@ void Game::start_run(uint32_t seed, bool from_power_on, const RunOptions& opt) {
     if (!engine::patches_chosen()) engine::set_patch("boatdive", use_rec);
     if (!engine::patches_chosen()) engine::set_patch("footrespawn", use_rec && !getenv("AK_FOOT_RESPAWN_OLD"));
     if (!engine::patches_chosen()) engine::set_patch("flamescroll", use_rec && !getenv("AK_FLAME_SCROLL_OLD"));
+    if (!engine::patches_chosen()) engine::set_patch("watersong", use_rec && !getenv("AK_WATER_SONG_OLD"));
     if (from_power_on) reset();
 }
 
@@ -712,6 +713,7 @@ void Game::end_run() {
     if (!engine::patches_chosen()) engine::set_patch("boatdive", false);
     if (!engine::patches_chosen()) engine::set_patch("footrespawn", false);
     if (!engine::patches_chosen()) engine::set_patch("flamescroll", false);
+    if (!engine::patches_chosen()) engine::set_patch("watersong", false);
     engine::hooks::boat_dive_width = 0;
     m.before_frame = nullptr;
     std::copy(pristine.begin(), pristine.end(), m.rom.begin());
@@ -757,6 +759,14 @@ void Game::run_step() {
         uint8_t* ram = m.ram;
         auto rd16 = [&](uint16_t a) { return uint16_t(ram[a & 0x1fff] | ram[(a + 1) & 0x1fff] << 8); };
         auto next_row = [](uint16_t a) { a = uint16_t(a + 0x40); return (a >> 8) >= 0xcf ? uint16_t(0xc800 | (a & 0xff)) : a; };
+        static const bool flames_old = getenv("AK_FLAME_ROOMS_OLD") != nullptr;
+        if (!flames_old && use_rec && st == sym::STATE_GAMEPLAY && (level == 11 || level == 16) && !(ram[sym::v_scrollFlags & 0x1fff] & 0x0f))
+            for (int k = 1; k < 0x1e; k++) {
+                const uint16_t e = uint16_t((sym::v_entities + k * 32) & 0x1fff);
+                if (ram[e] != 0x3d || !(ram[e + 1] & 1) || !(ram[e + 0x19] | ram[e + 0x1a])) continue;
+                for (int b = 0; b < 32; b++) ram[e + b] = 0;
+                ram[e + 5] = 1;
+            }
         for (int k = 1; k < 24; k++) {
             const uint16_t e = uint16_t((sym::v_entities + k * 32) & 0x1fff);
             if (ram[e] != 0x14) continue;
