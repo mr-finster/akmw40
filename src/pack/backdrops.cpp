@@ -784,8 +784,7 @@ struct Scenes {
         const Img row = strip(k, 512, h, seed, 24, 80);
         return layer(vcat(row, ground(512, 4, floor ? *floor : mixc(colour, {0, 0, 0}, 0.15))), horizon - h, fx, 0.0, LAND | 4 | HEAT | SCREEN);
     }
-    bool far_volcanoes(C3 colour, int horizon, uint64_t seed, BLayer& outl) {
-        NpRng rng(seed);
+    bool far_volcano(C3 colour, int horizon, BLayer& outl) {
         const Img* src = bg(7, 280);
         if (!src) return false;
         Img im = src->crop(99, 40, 125, 64);
@@ -837,11 +836,11 @@ struct Scenes {
                 if (im.at(x, y)[3] > 0 && !(x >= std::max(0, xmin - 1) && x < xmax + 2)) std::fill(im.at(x, y), im.at(x, y) + 4, 0);
         }
         im = trim(im);
-        const int w = 512, h = 72;
+        const int w = 1024, h = 72;
         Img out(w, h);
-        int x = int(rng.integers(10, 60));
-        while (x < w) {
-            const double sc = rng.uniform(1.6, 2.4);
+        const int x = 205;
+        {
+            const double sc = 2.4;
             const int vh = int(pyround(im.h * sc));
             std::vector<double> lefts(size_t(im.h), NAN), rights(size_t(im.h), NAN);
             for (int r = 0; r < im.h; r++) {
@@ -901,14 +900,13 @@ struct Scenes {
                     v.set(xx, yy, xx < mid - (mx - mn) * 0.15 ? lit : xx > mid + 1 ? dark : base, 255);
                 }
             }
-            const int sink = int(rng.integers(0, vh * 2 / 5 + 1));
+            const int sink = vh / 8;
             const int kh = vh - sink;
             for (int dx = 0; dx < vw; dx++)
                 for (int yy = 0; yy < kh; yy++)
                     if (v.at(dx, yy)[3] > 0) std::copy(v.at(dx, yy), v.at(dx, yy) + 4, out.at((x + dx) % w, h - kh + yy));
-            x += vw + int(rng.integers(10, 90));
         }
-        outl = layer(out, horizon - h, 0.05, 0.025, LAND | 4);
+        outl = layer(out, horizon - h, 0.02, 0.025, LAND | 4);
         return true;
     }
     BLayer far_ridge(C3 colour, int horizon, uint64_t seed) {
@@ -1115,7 +1113,7 @@ bool make_backdrops(const DumpLookup& dumps, std::vector<Backdrop>& out, std::st
                                                   {224, {230, 172, 130}}}),
                                        -16, 0.0, 0.03, 1);
         BLayer volc;
-        if (!S.far_volcanoes(mixc({120, 80, 90}, ash, 0.45), H - 2, 61, volc)) return *err = S.err, false;
+        if (!S.far_volcano(mixc({120, 80, 90}, ash, 0.45), H - 2, volc)) return *err = S.err, false;
         const C3 gc = mixc({80, 120, 60}, ash, 0.4);
         add(SKY, 6, {namui_sky, volc, S.far_row(S.huts, mixc({230, 190, 110}, ash, 0.35), H, 7, 0.14, 16, 60, 6, &gc)}, {1.0, 0.75, 0.6}, 0.08);
     }

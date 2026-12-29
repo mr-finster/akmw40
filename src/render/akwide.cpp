@@ -762,8 +762,16 @@ void WideTracker::follow(const sms::Machine& m, const sms::FrameRecord& rec) {
             locked = true;
             return;
         }
-        found = false;
-        return;
+        static const bool room_old = getenv("AK_CASTLE_ROOM_OLD") != nullptr;
+        const int rx = ram8(m, sym::v_horizontalScreenNumber) * 32, ry = ram8(m, sym::v_verticalScreenNumber) * 24;
+        if (room_old || !rooms || stage_end || (hs & 7) || (vs & 7) || (ram8(m, sym::v_scrollFlags) & 0x0f) ||
+            rx + 32 > map->cols || ry + 24 > map->rows || (best = score_at(*map, rx, ry, 1)) < 0.5f) {
+            found = false;
+            return;
+        }
+        score = best;
+        bx = rx;
+        by = ry;
     }
     last_hs_ = hs;
     last_vs_ = vs;

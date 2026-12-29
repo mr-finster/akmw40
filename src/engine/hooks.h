@@ -49,6 +49,10 @@ extern int boat_dive_below;
 void boatdive(Ctx& e, const PatchSite& s);
 void boatdive_list(Ctx& e, const PatchSite& s);
 
+void footrespawn(Ctx& e, const PatchSite& s);
+
+void ringswitch(Ctx& e, const PatchSite& s);
+
 void flamescroll(Ctx& e, const PatchSite& s);
 void flamebehind(Ctx& e, const PatchSite& s);
 

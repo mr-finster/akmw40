@@ -151,6 +151,27 @@ void boatdive_list(Ctx& e, const PatchSite&) {
     e.z.a = uint8_t(e.z.a + (boat_dive_below - 16));
 }
 
+void footrespawn(Ctx& e, const PatchSite&) {
+    if (e.z.a == 13 && e.m.rom[size_t(sym::rom_levelSpawnStates) + 12] == 0) e.z.a = 0;
+}
+
+void ringswitch(Ctx& e, const PatchSite&) {
+    auto ram = [&](int a) -> uint8_t& { return e.m.ram[a & 0x1fff]; };
+    if (!(ram(sym::v_alex + 0x1c) & 0x08)) return;
+    const int ring = sym::v_entities + 0x20;
+    if (ram(ring + 0x09) | ram(ring + 0x0a)) return;
+    const int x = ram(ring + 0x0c), y = ram(ring + 0x0e);
+    for (int s = 2; s < 0x1e; s++) {
+        const int at = sym::v_entities + s * 0x20;
+        if (ram(at) != 0x4b || ram(at + 3) != 0 || !(ram(at + 1) & 1) || ram(at + 0x18)) continue;
+        const size_t box = size_t(sym::rom__DATA_91D0_) + ram(at + 0x13);
+        const int bx = ram(at + 0x0c) + e.m.rom[box], by = ram(at + 0x0e) + e.m.rom[box + 2];
+        if (x + 12 < bx || x - 4 > bx + e.m.rom[box + 1] || y + 8 < by || y > by + e.m.rom[box + 3]) continue;
+        ram(at + 0x18) = 1;
+        return;
+    }
+}
+
 int spawn_window = 64;
 
 namespace {

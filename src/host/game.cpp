@@ -236,6 +236,7 @@ bool Game::load(const std::vector<uint8_t>& rom, std::string* err) {
     engine::configure_from_env();
     engine::configure_patches_from_env();
     if (!engine::patches_chosen()) engine::set_patch("coins", use_rec);
+    if (!engine::patches_chosen()) engine::set_patch("ringswitch", use_rec && !getenv("AK_RING_SWITCH_OLD"));
     msgtext::apply(pristine);
     endtext::apply(pristine);
     engine::init(m.rom.size());
@@ -514,6 +515,7 @@ void Game::frame(uint8_t pad1, uint8_t pad2, bool pause) {
                 }
                 return floor;
             };
+            if (placed && run.cur.level == 13 && m.rom[size_t(sym::rom_levelSpawnStates) + 12] == 0 && !getenv("AK_FOOT_RESPAWN_OLD") && ax < 120) ax = uint8_t(240 - ax);
             bool move = placed && !safe(ax, ay);
             if (on_foot) {
                 const bool in = solid(ax + 4, ay + 14) || solid(ax + 8, ay + 14) || solid(ax + 12, ay + 14);
@@ -697,6 +699,7 @@ void Game::start_run(uint32_t seed, bool from_power_on, const RunOptions& opt) {
     m.before_frame_user = this;
     if (!engine::patches_chosen()) engine::set_patch("shaftcam", use_rec);
     if (!engine::patches_chosen()) engine::set_patch("boatdive", use_rec);
+    if (!engine::patches_chosen()) engine::set_patch("footrespawn", use_rec && !getenv("AK_FOOT_RESPAWN_OLD"));
     if (!engine::patches_chosen()) engine::set_patch("flamescroll", use_rec && !getenv("AK_FLAME_SCROLL_OLD"));
     if (from_power_on) reset();
 }
@@ -707,6 +710,7 @@ void Game::end_run() {
     msgtext::set_run(false);
     if (!engine::patches_chosen()) engine::set_patch("shaftcam", false);
     if (!engine::patches_chosen()) engine::set_patch("boatdive", false);
+    if (!engine::patches_chosen()) engine::set_patch("footrespawn", false);
     if (!engine::patches_chosen()) engine::set_patch("flamescroll", false);
     engine::hooks::boat_dive_width = 0;
     m.before_frame = nullptr;

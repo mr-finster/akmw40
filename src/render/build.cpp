@@ -132,13 +132,15 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
     if (wide.locked && (m.ram[sym::v_gameState & 0x1fff] & 0x0f) == 6 && m.ram[sym::v_lives & 0x1fff] == 1 &&
         m.vdp.vram[(m.vdp.name_base() + 10 * 64 + 20) & 0x3fff] == 0xd7)
         wide.locked = false;
-    const bool left_map = wide.locked && !opt.widescreen && opt.fill_left_column;
+    static const bool art43_old = getenv("AK_43_ART_OLD") != nullptr;
+    const bool art43 = !opt.widescreen && opt.art && !opt.art->empty() && !art43_old;
+    const bool left_map = wide.locked && !opt.widescreen && !art43 && opt.fill_left_column;
     static const bool late_mask_old = getenv("AK_LATE_MASK_OLD") && atoi(getenv("AK_LATE_MASK_OLD")) != 0;
     bool frame_masked = false;
     for (int y = 0; y < sms::kHeight && !late_mask_old && !frame_masked; y++) frame_masked = (rec.line[y].reg[0] & 0x20) != 0;
     int left_ok_y = 1 << 30;
     bool left_ok = false;
-    if (!opt.widescreen) wide.locked = false;
+    if (!opt.widescreen && !art43) wide.locked = false;
 
     f.number = rec.frame;
     f.valid = true;
@@ -4634,7 +4636,7 @@ void Builder::build(const sms::Machine& m, const Options& opt, const Frame* prev
 
     prof::mark(5, "build: hi, lines");
     f.sprites.clear();
-    f.sprite_clip_x = ((l0.reg[0] & 0x20) || frame_masked) && !(wide.locked && opt.fill_left_column) ? 8 : -10000;
+    f.sprite_clip_x = ((l0.reg[0] & 0x20) || frame_masked) && !(wide.locked && opt.widescreen && opt.fill_left_column) ? 8 : -10000;
     if (static const bool col_old = getenv("AK_SPRITE_COLUMN_OLD") != nullptr; cragg_room && opt.fill_left_column && !col_old)
         f.sprite_clip_x = -10000;
     if (f.display_on) {

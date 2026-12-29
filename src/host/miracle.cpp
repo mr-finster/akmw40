@@ -715,6 +715,53 @@ void shaft_foot_creatures(const std::vector<std::vector<uint8_t>>& made, std::ve
         n--;
     }
 }
+void flames_off_boxes(const std::vector<uint8_t>& sc, std::vector<uint8_t>& v, const std::vector<uint8_t>& solid, const std::vector<uint8_t>& flg, bool room) {
+    static const bool old = std::getenv("AK_BOX_FLAME_OLD") != nullptr;
+    if (old || v.empty() || sc.size() < size_t(kRows * kCols)) return;
+    const size_t q = plain_at(v);
+    if (q >= v.size()) return;
+    auto at = [&](int y, int x) { return int(sc[size_t(y * kCols + x)]); };
+    for (int e = v[q] - 1; e >= 0; e--) {
+        const size_t o = q + 1 + 4 * size_t(e);
+        if (o + 3 >= v.size() || v[o] != 0x57) continue;
+        const int fy = (v[o + 1] + 16) / 16, fx = (v[o + 2] + 8) / 16;
+        if (fy >= kRows || fx >= kCols || (at(fy, fx) != 2 && at(fy, fx) != 3)) continue;
+        if (room && fy >= 4 && fy <= 8 && fx >= 4 && fx <= kCols - 5) {
+            bool ok = true, floor = true;
+            for (int xx = fx - 3; xx <= fx + 3; xx++) ok = ok && solid[size_t(at(0, xx))], floor = floor && solid[size_t(at(kRows - 1, xx))];
+            const int cy = std::min(fy, floor ? 6 : 4);
+            ok = ok && fy - cy <= 2;
+            for (int f = 0; f < v[q] && ok; f++) {
+                const size_t u = q + 1 + 4 * size_t(f);
+                if (f != e && u + 3 < v.size() && (v[u] == 0x3d || v[u] == 0x57)) ok = std::abs(int(v[u + 2]) - fx * 16) >= 80;
+            }
+            if (ok) {
+                v[o] = 0x3d, v[o + 1] = uint8_t(cy * 16), v[o + 2] = uint8_t(fx * 16);
+                continue;
+            }
+        }
+        int by = -1, bx = -1, bd = 1 << 20;
+        for (int y = 5; y < kRows; y++)
+            for (int x = 4; x < kCols - 4; x++) {
+                bool ok = true;
+                for (int xx = x - 1; xx <= x + 1 && ok; xx++) {
+                    ok = solid[size_t(at(y, xx))] && flg[size_t(at(y, xx))] == 4;
+                    for (int yy = y - 4; yy < y && ok; yy++) ok = !solid[size_t(at(yy, xx))] && flg[size_t(at(yy, xx))] <= 1;
+                }
+                for (int xx = x - 2; xx <= x + 2 && ok && room; xx++) ok = solid[size_t(at(kRows - 1, xx))] && solid[size_t(at(0, xx))];
+                for (int yy = std::max(0, y - 3); yy <= std::min(kRows - 1, y) && ok; yy++)
+                    for (int xx = x - 2; xx <= x + 2 && ok; xx++) ok = at(yy, xx) != 2 && at(yy, xx) != 3;
+                for (int f = 0; f < v[q] && ok; f++) {
+                    const size_t u = q + 1 + 4 * size_t(f);
+                    if (f != e && u + 3 < v.size()) ok = std::abs(int(v[u + 2]) - x * 16) >= 48 || std::abs(int(v[u + 1]) - (y * 16 - 16)) >= 48;
+                }
+                const int d = std::abs(y - fy) + std::abs(x - fx);
+                if (ok && d < bd) bd = d, by = y, bx = x;
+            }
+        if (by >= 0) v[o + 1] = uint8_t(by * 16 - 16), v[o + 2] = uint8_t(bx * 16);
+        else v.erase(v.begin() + long(o), v.begin() + long(o + 4)), v[q]--;
+    }
+}
 constexpr size_t kNoCol = 0x30, kNoScreen = 0x50;
 
 void fit_lists(std::vector<std::vector<uint8_t>>& lists, const std::vector<int>& own, size_t room) {
@@ -1209,6 +1256,18 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
     if (!storm_shaft_old) flyers.erase(std::remove_if(flyers.begin(), flyers.end(), [](const auto& f) { return is_storm(f[0]); }), flyers.end());
     static const bool ring_shaft_old = std::getenv("AK_RING_SHAFT_OLD") != nullptr;
     if (!ring_shaft_old) flyers.erase(std::remove_if(flyers.begin(), flyers.end(), [](const auto& f) { return f[0] == 0x3d; }), flyers.end());
+    bool guests = false;
+    if (flyers.empty() && walkers.empty() && std::getenv("AK_EMPTY_SHAFT_OLD") == nullptr) {
+        const uint16_t et1 = r.w(int(sym::rom_entitiesDescriptorsPointers) + 2 * (L - 1));
+        for (int i = 1; i <= 8; i++) {
+            const std::vector<uint8_t> v = raw_list(r, r.off(2, r.w(r.off(2, uint16_t(et1 + 2 * i)))));
+            const size_t q1 = plain_at(v);
+            for (int e = 0; q1 < v.size() && e < v[q1]; e++) {
+                const uint8_t* p1 = &v[q1 + 1 + 4 * size_t(e)];
+                if (kind_flies(p1[0]) && !is_storm(p1[0]) && p1[0] != 0x3d) flyers.push_back({p1[0], p1[1], p1[2], p1[3]}), guests = true;
+            }
+        }
+    }
     StormClouds storm;
     for (int k = 1; k <= 8 && !flyers.empty(); k++)
         for (int n = rng.range(1 + index / 6, 2 + index / 3), t = 0; n > 0 && t < 40; t++) {
@@ -1252,6 +1311,7 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
             n--;
         }
     lists[NL - 1] = {0x84, 0x44, 0x80, 0xa0, 0x00, 0x00};
+    for (int k = 1; k <= 8; k++) flames_off_boxes(made[size_t(k)], lists[size_t(k)], s.solid, s.flags, false);
     shaft_foot_creatures(made, lists, N, s.solid, flyers, walkers, walk_gap, seed, index);
     int shaft_float = 0;
     std::string first_float;
@@ -1286,6 +1346,7 @@ bool make_vertical_biome(std::vector<uint8_t>& rom, uint32_t seed, int index, in
     for (uint32_t t : {uint32_t(sym::rom_tilesetLoadersPointers), uint32_t(sym::rom_levelPalettesPointers), uint32_t(sym::rom_spriteTilesLoadersPointers),
                        uint32_t(sym::rom_paletteUpdatersPointers), uint32_t(sym::rom_levelTileUpdatersPointers),
                        uint32_t(sym::rom_levelMainTilesetPointers)}) {
+        if (guests && t == uint32_t(sym::rom_spriteTilesLoadersPointers)) continue;
         rom[t + 2 * size_t(L - 1)] = rom[t + 2 * size_t(B - 1)];
         rom[t + 2 * size_t(L - 1) + 1] = rom[t + 2 * size_t(B - 1) + 1];
     }
@@ -1738,6 +1799,26 @@ bool make_vertical(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* o
         for (int b = 4; b < 256; b++)
             if (b != 10 && solid[size_t(b)] && flg[size_t(b)] == 6 && cnt[size_t(b)] > 0 && (rock1 < 0 || cnt[size_t(b)] > cnt[size_t(rock1)])) rock1 = b;
         shaft_foot_blocks(made, N, rock1, true, solid, seed, index);
+    }
+    if (std::getenv("AK_ETERNAL_GHOST_OLD") == nullptr && solid[8] && flg[8] == 5) {
+        Rng gt{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0x94d049bb133111ebull ^ 0x9057ull};
+        auto at_b = [&](int y, int x) -> uint8_t& { return made[size_t(y / kRows)][size_t((y % kRows) * kCols + x)]; };
+        auto ground = [&](int y, int x) { const int b = at_b(y, x); return solid[size_t(b)] && flg[size_t(b)] == 4; };
+        std::vector<std::pair<int, int>> spots;
+        for (int y = kRows + 3; y < (N - 1) * kRows; y++)
+            for (int x = 1; x + 1 < kCols; x++) {
+                bool ok = true;
+                for (int xx = x - 1; xx <= x + 1 && ok; xx++) {
+                    ok = ground(y, xx);
+                    for (int yy = y - 3; yy < y && ok; yy++) ok = at_b(yy, xx) == bg;
+                }
+                if (ok) spots.emplace_back(y, x);
+            }
+        if (!spots.empty()) {
+            const auto [y, x] = spots[size_t(gt.range(0, int(spots.size()) - 1))];
+            at_b(y, x) = 8;
+        }
+        if (std::getenv("AK_ETERNAL_GHOST")) fprintf(stderr, "eternal ghost: seed %u stage %d shaft spots %zu\n", seed, index + 1, spots.size());
     }
     for (size_t k = 0; k < made.size() - (lake ? 3 : 0); k++) wall_in_boxes(made[k], kCols, 0, kRows - 1, solid, flg);
     for (int k = 0; k < N + 2; k++) {
@@ -4349,6 +4430,291 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
             }
             if (std::getenv("AK_CASTLE_GHOSTS")) fprintf(stderr, "ghost tiles: seed %u stage %d L%d: %zu of %d, spots %zu, rooms %zu\n", seed, index + 1, L, put.size(), want, spots.size(), path.size());
         }
+        for (size_t k = 0; k < cb.size() && k < lists.size(); k++) flames_off_boxes(cb[k], lists[k], solid, flg, true);
+        static const bool hall_bare = std::getenv("AK_HALL_BARE") != nullptr;
+        if (dnew && L == 11 && !hall_bare) {
+            Rng ht{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0xd6e8feb86659fd93ull ^ 0x4a11ull};
+            const size_t hk = size_t(W + 1);
+            std::vector<uint8_t>& m = cb[hk];
+            bool bare = plain_at(lists[hk]) == 0 && !lists[hk].empty() && lists[hk][0] == 0;
+            for (int y = 1; y < kRows - 1 && bare; y++)
+                for (int x = 2; x < kCols - 2 && bare; x++) bare = m[size_t(y * kCols + x)] == bg;
+            if (bare) {
+                auto row = [&](int y, int x0, int x1, int b) {
+                    for (int x = x0; x <= x1; x++) m[size_t(y * kCols + x)] = uint8_t(b);
+                };
+                const int wall = m[0], rock = 16, bag = 10;
+                std::array<uint8_t, 4> who{0x3e, 160, 144, 1};
+                switch (ht.range(0, 3)) {
+                case 0:
+                    row(8, 4, 6, wall), row(5, 8, 11, wall), row(4, 9, 9, 2), row(4, 10, 10, 3), row(4, 11, 11, bag);
+                    break;
+                case 1:
+                    row(8, 3, 4, wall), row(6, 6, 9, wall), row(5, 8, 8, 3), row(8, 11, 12, wall), row(7, 11, 12, bag);
+                    who = {0x20, 24, 144, 0};
+                    break;
+                case 2:
+                    row(7, 5, 9, rock), row(7, 7, 7, 2), row(4, 11, 13, wall), row(3, 12, 13, bag);
+                    who = {0x2f, 160, 160, 0};
+                    break;
+                default:
+                    row(9, 6, 7, wall), row(10, 6, 7, wall), row(8, 6, 7, bag), row(5, 9, 11, 3), row(5, 10, 10, 2);
+                    who[2] = 160;
+                }
+                lists[hk] = {1, who[0], who[1], who[2], who[3]};
+            }
+        }
+        static const bool easy_old = std::getenv("AK_CASTLE_EASY") != nullptr;
+        if (dnew && !easy_old) {
+            Rng xt{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0xe7037ed1a0b428dbull ^ 0x4a4dull};
+            const int ladder = L == 11 ? 0xe2 : 0x52;
+            const int hang = flg[L == 11 ? 0xe5 : 0x53] == 3 && !solid[L == 11 ? 0xe5 : 0x53] ? (L == 11 ? 0xe5 : 0x53) : -1;
+            auto pool = [&](int b) { return L == 16 && b >= 0x55 && b <= 0x57; };
+            auto deadly = [&](int b) { return !solid[size_t(b)] && flg[size_t(b)] == 3 && b != ladder; };
+            struct Rm { int k; bool climb, pinned; };
+            std::vector<Rm> rk;
+            int all = 0, sp = 0, cr = 0;
+            auto count = [&](int k) {
+                all++;
+                for (uint8_t b : cb[size_t(k)]) sp += deadly(b) && !pool(b);
+                const std::vector<uint8_t>& v = lists[size_t(k)];
+                const size_t q = v.empty() ? 0 : plain_at(v);
+                if (q < v.size()) cr += v[q];
+            };
+            for (size_t i = 0; i < path.size(); i++) {
+                const int k = path[i].first * W + path[i].second;
+                count(k);
+                if (i + 1 >= path.size() || shower_at[size_t(k)] || (L == 16 && k == (gr - 1) * W + gc)) continue;
+                rk.push_back({k, path[i + 1].first < path[i].first || turn[size_t(k)] >= 0, no_stand[size_t(k)] != 0});
+            }
+            for (const auto& q : sides) {
+                const int k = q.first * W + q.second;
+                count(k);
+                if (!shower_at[size_t(k)]) rk.push_back({k, false, no_stand[size_t(k)] != 0});
+            }
+            int need_sp = int(all * (L == 16 ? 2.3 : 2.2)) - sp, need_cr = int(all * (L == 16 ? 2.3 : 1.9)) - cr;
+            const std::vector<std::vector<uint8_t>> cb0 = cb, lists0 = lists;
+            std::vector<uint8_t> changed(cb.size(), 0);
+            auto B = [&](int k, int y, int x) -> uint8_t& { return cb[size_t(k)][size_t(y * kCols + x)]; };
+            auto plain = [&](int k, int y, int x) { const int b = B(k, y, x); return solid[size_t(b)] && flg[size_t(b)] == 4; };
+            auto air = [&](int k, int y0, int y1, int x0, int x1) {
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                        if (y < 0 || x < 0 || x >= kCols || B(k, y, x) != bg) return false;
+                return true;
+            };
+            auto ents_in = [&](int k) {
+                std::vector<std::array<int, 3>> e;
+                const std::vector<uint8_t>& v = lists[size_t(k)];
+                const size_t q = v.empty() ? 0 : plain_at(v);
+                for (int i = 0; q < v.size() && i < v[q] && q + 4 + 4 * size_t(i) < v.size(); i++)
+                    e.push_back({v[q + 1 + 4 * size_t(i)], v[q + 3 + 4 * size_t(i)], v[q + 2 + 4 * size_t(i)]});
+                return e;
+            };
+            auto near_ent = [&](int k, int x, int y, int dx, int dy) {
+                for (const auto& e : ents_in(k))
+                    if (std::abs(e[1] - x) < dx && std::abs(e[2] - y) < dy) return true;
+                return false;
+            };
+            struct At { int r, a, w, y; };
+            auto shuffled = [&](std::vector<At> v) {
+                for (int i = int(v.size()) - 1; i > 0; i--) std::swap(v[size_t(i)], v[size_t(xt.range(0, i))]);
+                return v;
+            };
+            auto spikes_in = [&](int k) {
+                int n = 0;
+                for (uint8_t b : cb[size_t(k)]) n += deadly(b) && !pool(b);
+                return n;
+            };
+            const int f0 = kRows - 1;
+            auto pit_ok = [&](const Rm& r, int a, int w) {
+                if (r.pinned || a < 4 || a + w > 12) return false;
+                int fresh = 0;
+                for (int x = a; x < a + w; x++) {
+                    if (B(r.k, f0, x) != spike && !plain(r.k, f0, x)) return false;
+                    fresh += B(r.k, f0, x) != spike;
+                }
+                for (int x : {a - 2, a - 1, a + w, a + w + 1})
+                    if (!plain(r.k, f0, x) || !air(r.k, f0 - 2, f0 - 1, x, x)) return false;
+                if (!fresh || spikes_in(r.k) + fresh > 8 || !air(r.k, f0 - 3, f0 - 1, a - 1, a + w)) return false;
+                for (int x = a - 1; x <= a + w; x++)
+                    if (!solid[size_t(B(r.k, 0, x))]) return false;
+                for (int x = std::max(1, a - 3); x <= std::min(kCols - 2, a + w + 2); x++)
+                    if (!solid[size_t(B(r.k, f0, x))] && !deadly(B(r.k, f0, x))) return false;
+                for (const auto& e : ents_in(r.k))
+                    if (std::abs(e[1] - (16 * a + 8 * w - 8)) < 8 * w + 16 && std::abs(e[2] - 160) < 40 && e[0] != 0x3e && !is_frog(e[0]) && e[0] != 0x57) return false;
+                return true;
+            };
+            auto clear_floor = [&](const Rm& r, int a, int w) {
+                std::vector<uint8_t>& v = lists[size_t(r.k)];
+                const size_t q = v.empty() ? 0 : plain_at(v);
+                for (int i = q < v.size() ? int(v[q]) - 1 : -1; i >= 0; i--) {
+                    const size_t o = q + 1 + 4 * size_t(i);
+                    if (o + 3 >= v.size() || std::abs(int(v[o + 2]) - (16 * a + 8 * w - 8)) >= 8 * w + 16 || std::abs(int(v[o + 1]) - 160) >= 40) continue;
+                    v.erase(v.begin() + long(o), v.begin() + long(o + 4)), v[q]--, need_cr++;
+                }
+            };
+            auto hung_ok = [&](const Rm& r, int a, int w, int y, bool met) {
+                if (r.pinned || r.climb || a < 3 || a + w > 13 || spikes_in(r.k) + w > 8 || !air(r.k, y, y + 3, a, a + w - 1)) return false;
+                for (int x = a; x < a + w; x++)
+                    if (!plain(r.k, y - 1, x)) return false;
+                for (int x = a - 2; x <= a + w + 1; x++)
+                    if (!solid[size_t(B(r.k, 0, x))] || (!solid[size_t(B(r.k, f0, x))] && !deadly(B(r.k, f0, x)))) return false;
+                int under = 0;
+                for (int x = a; x < a + w; x++)
+                    for (int yy = y + 4; yy <= std::min(f0, y + 6); yy++)
+                        if (solid[size_t(B(r.k, yy, x))]) {
+                            under++;
+                            break;
+                        }
+                return (!met || under * 2 >= w) && !near_ent(r.k, 16 * a + 8 * w - 8, 16 * y, 8 * w + 24, 40);
+            };
+            std::vector<At> pits, hung, high;
+            for (int i = 0; i < int(rk.size()); i++) {
+                for (int w = 2; w <= 4; w++)
+                    for (int a = 4; a + w <= 12; a++)
+                        if (pit_ok(rk[size_t(i)], a, w)) pits.push_back({i, a, w, f0});
+                for (int y = 1; y <= 6; y++)
+                    for (int w = 2; w <= 4; w++)
+                        for (int a = 3; a + w <= 13; a++)
+                            {
+                                if (hang >= 0 && hung_ok(rk[size_t(i)], a, w, y, true)) hung.push_back({i, a, w, y});
+                                else if (hang >= 0 && y == 1 && hung_ok(rk[size_t(i)], a, w, y, false)) high.push_back({i, a, w, y});
+                            }
+            }
+            pits = shuffled(pits), hung = shuffled(hung), high = shuffled(high);
+            for (size_t p = 0, h = 0; need_sp > 0 && spike >= 0 && (p < pits.size() || h < hung.size());) {
+                const bool pit = p < pits.size() && (h >= hung.size() || xt.range(0, 3));
+                const At q = pit ? pits[p++] : hung[h++];
+                const Rm& r = rk[size_t(q.r)];
+                if (pit ? !pit_ok(r, q.a, q.w) : !hung_ok(r, q.a, q.w, q.y, true)) continue;
+                if (pit) clear_floor(r, q.a, q.w);
+                for (int x = q.a; x < q.a + q.w; x++) {
+                    need_sp -= !deadly(B(r.k, q.y, x));
+                    B(r.k, q.y, x) = uint8_t(pit ? spike : hang);
+                }
+                changed[size_t(r.k)] = 1;
+            }
+            for (size_t h = 0; need_sp > 0 && h < high.size(); h++) {
+                const At q = high[h];
+                const Rm& r = rk[size_t(q.r)];
+                if (!hung_ok(r, q.a, q.w, q.y, false)) continue;
+                for (int x = q.a; x < q.a + q.w; x++) B(r.k, q.y, x) = uint8_t(hang), need_sp--;
+                changed[size_t(r.k)] = 1;
+            }
+            auto room_for = [&](const Rm& r) {
+                const std::vector<uint8_t>& v = lists[size_t(r.k)];
+                const size_t q = v.empty() ? 0 : plain_at(v);
+                return !r.climb && !r.pinned && q < v.size() && v[q] < 3;
+            };
+            auto stand = [&](int k, int f, int x) { return x > 0 && x < kCols - 1 && plain(k, f, x) && air(k, f - 2, f - 1, x, x); };
+            auto walk_ok = [&](const Rm& r, int x, int f) {
+                if (!room_for(r) || !stand(r.k, f, x)) return false;
+                int a = x, b = x;
+                while (stand(r.k, f, a - 1)) a--;
+                while (stand(r.k, f, b + 1)) b++;
+                if (b - a + 1 < (f == f0 ? 6 : 3) || (f == f0 && (x < 6 || x > 9)) || (f != f0 && x != (a + b) / 2)) return false;
+                for (int xx = std::max(0, f == f0 ? x - 3 : a - 1); xx <= std::min(kCols - 1, f == f0 ? x + 3 : b + 1); xx++)
+                    if (!solid[size_t(B(r.k, 0, xx))] && (f == f0 || f < 7)) return false;
+                return !near_ent(r.k, 16 * x, 16 * f - 16, 48, 40);
+            };
+            auto ring_ok = [&](const Rm& r, int x, int y) {
+                if (!room_for(r) || B(r.k, y, x) != bg) return false;
+                bool floor = true;
+                int open = 0;
+                for (int xx = x - 3; xx <= x + 3; xx++) {
+                    if (!solid[size_t(B(r.k, 0, xx))]) return false;
+                    floor = floor && (solid[size_t(B(r.k, f0, xx))] || deadly(B(r.k, f0, xx)));
+                }
+                for (int yy = y - 2; yy <= y + 2; yy++)
+                    for (int xx = x - 2; xx <= x + 2; xx++) open += !solid[size_t(B(r.k, yy, xx))];
+                if (open < 17 || (!floor && y > 4)) return false;
+                for (const auto& o : ents_in(r.k))
+                    if ((o[0] == 0x3d || o[0] == 0x57) && std::abs(o[1] - 16 * x) < 80) return false;
+                return !near_ent(r.k, 16 * x, 16 * y, 40, 32);
+            };
+            auto flame_ok = [&](const Rm& r, int x) {
+                if (!room_for(r) || !air(r.k, f0 - 4, f0 - 1, x - 2, x + 2)) return false;
+                for (int xx = x - 3; xx <= x + 3; xx++)
+                    if (!plain(r.k, f0, xx) || !solid[size_t(B(r.k, 0, xx))]) return false;
+                return !near_ent(r.k, 16 * x, 160, 56, 48);
+            };
+            std::vector<At> walks, rings, flames;
+            for (int i = 0; i < int(rk.size()); i++) {
+                for (int f = 4; f <= f0; f++)
+                    for (int x = 2; x < kCols - 2; x++)
+                        if (walk_ok(rk[size_t(i)], x, f)) walks.push_back({i, x, f == f0 ? 1 : 0, f});
+                for (int y = 3; y <= 6; y++)
+                    for (int x = 5; x <= 10; x++)
+                        if (ring_ok(rk[size_t(i)], x, y)) rings.push_back({i, x, 0, y});
+                for (int x = 5; x <= 10; x++)
+                    if (flame_ok(rk[size_t(i)], x)) flames.push_back({i, x, 0, f0});
+            }
+            walks = shuffled(walks), rings = shuffled(rings), flames = shuffled(flames);
+            std::stable_partition(walks.begin(), walks.end(), [](const At& q) { return q.w == 0; });
+            size_t n[3] = {0, 0, 0};
+            const std::vector<At>* of[3] = {&walks, &rings, &flames};
+            while (need_cr > 0 && (n[0] < walks.size() || n[1] < rings.size() || n[2] < flames.size())) {
+                const int roll = xt.range(0, 9);
+                int kind = roll < 5 ? 0 : roll < 8 ? 1 : 2;
+                while (n[kind] >= of[kind]->size()) kind = (kind + 1) % 3;
+                const At q = (*of[kind])[n[kind]];
+                n[kind]++;
+                const Rm& r = rk[size_t(q.r)];
+                if (kind == 0 ? !walk_ok(r, q.a, q.y) : kind == 1 ? !ring_ok(r, q.a, q.y) : !flame_ok(r, q.a)) continue;
+                std::vector<uint8_t>& v = lists[size_t(r.k)];
+                const size_t o = plain_at(v);
+                const int type = kind == 0 ? 0x3e : kind == 1 ? 0x3d : 0x57, y = kind == 1 ? 16 * q.y : 16 * q.y - 16;
+                v.insert(v.begin() + long(o + 1 + 4 * size_t(v[o])), {uint8_t(type), uint8_t(y), uint8_t(16 * q.a), uint8_t(kind == 0 ? 1 : 0)});
+                v[o]++, need_cr--;
+            }
+            const int MR = R * kRows, MC = W * kCols;
+            const int sx = r.at(int(sym::rom_startingPositions) + 2 * (L - 1)), sy = r.at(int(sym::rom_startingPositions) + 2 * (L - 1) + 1);
+            auto through = [&]() {
+                VMap vm;
+                vm.R = MR, vm.C = MC, vm.solid = solid, vm.flags = flg, vm.tiles = tiles;
+                vm.b.assign(size_t(MR * MC), -1);
+                for (int rr = 0; rr < R; rr++)
+                    for (int cc = 0; cc < W; cc++)
+                        for (int y = 0; y < kRows; y++)
+                            for (int x = 0; x < kCols; x++) vm.b[size_t((rr * kRows + y) * MC + cc * kCols + x)] = B(rr * W + cc, y, x);
+                for (int pass = 0; pass < (boxes_go ? 2 : 1); pass++) {
+                    if (pass)
+                        for (int& b : vm.b)
+                            if (b == 2 || b == 3) b = bg;
+                    auto ends = [&](int r0, int c0, std::vector<uint8_t>* where) {
+                        std::vector<uint8_t> s2, b2;
+                        foot_walk(vm, true, false, false, ladder_b, r0, c0, s2, b2);
+                        bool e = false;
+                        for (int y = 0; y < kRows && !e; y++)
+                            for (int x = 0; x < kCols && !e; x++) e = s2[size_t((gr * kRows + y) * MC + gc * kCols + x)] != 0;
+                        if (where) *where = std::move(s2);
+                        return e;
+                    };
+                    std::vector<uint8_t> w;
+                    if (!ends(kRows + std::min(kRows - 1, (sy + 24) / 16), sx / 16, &w)) return false;
+                    for (size_t k = 0; k < changed.size(); k++) {
+                        if (!changed[k]) continue;
+                        const int rr = int(k) / W, cc = int(k) % W;
+                        int lo = -1, hi = -1;
+                        for (int y = 0; y < kRows; y++)
+                            for (int x = 1; x < kCols - 1; x++)
+                                if (w[size_t((rr * kRows + y) * MC + cc * kCols + x)]) lo = y * kCols + x, hi = hi < 0 ? lo : hi;
+                        if (lo < 0) return false;
+                        for (int i : {lo, hi})
+                            if (!ends(rr * kRows + i / kCols, cc * kCols + i % kCols, nullptr)) return false;
+                    }
+                }
+                return true;
+            };
+            int back = 0;
+            for (size_t k = 0; !through() && k <= changed.size(); k++) {
+                while (k < changed.size() && !changed[k]) k++;
+                if (k >= changed.size()) break;
+                cb[k] = cb0[k], lists[k] = lists0[k], changed[k] = 0, back++;
+            }
+            if (std::getenv("AK_CASTLE_HARD")) fprintf(stderr, "castle harder: seed %u stage %d L%d rooms %d, spikes short %d, creatures short %d, rooms put back %d\n", seed, index + 1, L, all, need_sp, need_cr, back);
+        }
         if (std::getenv("AK_CASTLE_SIDES"))
             { fprintf(stderr, "castle sides L%d seed %u: %zu\n", L, seed, sides.size()); for (const auto& q : sides) fprintf(stderr, "castle side %d %d%s\n", q.second, q.first, sidek[size_t(q.first * W + q.second)] == 1 ? " end" : ""); }
         {
@@ -4522,6 +4888,16 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 if (gp && (f >= kRows || x >= kCols || !solid[size_t(m[size_t(f * kCols + x)])])) floaters++;
             }
         }
+    if (L == 16 && !std::getenv("AK_JANKEN_OLD")) {
+        const size_t st = size_t(sym::rom_opponentSettings) + 12;
+        const size_t at = size_t(rom[st] | rom[st + 1] << 8);
+        Rng jt{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0xa0761d6478bd642full ^ 0x7a2ull};
+        uint8_t hands[32];
+        const int first = jt.range(0, 2);
+        for (int i = 0; i < 32; i++) hands[i] = uint8_t((first + i) % 3);
+        for (int i = 31; i > 0; i--) std::swap(hands[i], hands[jt.range(0, i)]);
+        if (at + 32 <= 0x8000) std::copy(hands, hands + 32, rom.begin() + long(at));
+    }
     if (out) {
         out->level = L;
         out->screens = P * R;
@@ -4535,11 +4911,12 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
         out->route = route;
         out->boxes_go = boxes_go;
         out->room_boxes.clear();
-        if (boxes_go && W <= 8 && R <= 6) {
+        static const bool bags_back = std::getenv("AK_BAGS_BACK") != nullptr;
+        if ((boxes_go || !bags_back) && W <= 8 && R <= 6) {
             out->room_boxes.resize(48);
             for (int rr = 0; rr < R; rr++)
                 for (int cc = 0; cc < W; cc++)
-                    for (int want : {2, 3})
+                    for (int want : {boxes_go ? 2 : -1, boxes_go ? 3 : -1, bags_back ? -1 : 10})
                         for (int i = 0; i < kRows * kCols; i++) {
                             std::vector<uint8_t>& rb = out->room_boxes[size_t(rr * 8 + cc)];
                             if (scr_of[size_t(rr * W + cc)][size_t(i)] == want && rb.size() < 15) rb.push_back(uint8_t(i));
@@ -6515,6 +6892,60 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
         }
         if (std::getenv("AK_TOP_SWIM")) fprintf(stderr, "top: seed %u stage %d level %d screens %d put %d moved %d\n", seed, index + 1, level, screens, put, moved);
     }
+    static const bool roots_old = std::getenv("AK_ROOTS_OLD") != nullptr;
+    if (level == 8 && !arena && !castle && !water && !roots_old)
+        for (int r = 1; r + 1 < kRows; r++)
+            for (int c = 0; c < C; c++) {
+                auto at = [&](int x) -> uint8_t& { return grid[size_t(r) * size_t(C) + size_t(x)]; };
+                const int b = at(c);
+                if ((b != 0xdd && b != 0xdc) || s.solid[size_t(grid[size_t(r + 1) * size_t(C) + size_t(c)])]) continue;
+                const int foot = b == 0xdd ? c + 1 : c - 1, other = b == 0xdd ? c + 2 : c - 2;
+                at(c) = uint8_t(bg);
+                if (foot < 0 || foot >= C || at(foot) != 0xdb) continue;
+                at(foot) = 0xd1;
+                if (other >= 0 && other < C && at(other) == (b == 0xdd ? 0xdc : 0xdd)) at(other) = uint8_t(bg);
+            }
+    static const bool high_flame_old = std::getenv("AK_HIGH_FLAME_OLD") != nullptr;
+    if (!high_flame_old && !castle)
+        for (std::vector<uint8_t>& v : lists) {
+            const size_t q = v.empty() ? 0 : plain_at(v);
+            for (size_t e = q + 1; q < v.size() && e + 3 < v.size() && e < q + 1 + 4 * size_t(v[q]); e += 4)
+                if (v[e] == 0x3d && v[e + 1] < 32) v[e + 1] = 32;
+        }
+    const uint32_t hsg = (seed * 0x2c1b3c6du) ^ (uint32_t(index + 3) * 0x297a2d39u);
+    const bool flown_g = !with_shop && index > 0 && style == 1 && ((hsg ^ (hsg >> 11)) & 1);
+    static const bool eternal_ghost_old = std::getenv("AK_ETERNAL_GHOST_OLD") != nullptr;
+    if ((level == 1 || level == 2) && !water && !arena && !castle && !boat && !flown_g && !eternal_ghost_old && s.solid[8] && flag(8) == 5) {
+        Rng gt{uint64_t(seed) * 0x9e3779b97f4a7c15ull ^ uint64_t(index + 1) * 0x94d049bb133111ebull ^ 0x9057ull};
+        std::vector<std::pair<int, int>> spots;
+        for (int pass = 0; pass < 3 && spots.empty(); pass++) {
+        const int side = pass ? 1 : 2, air = pass ? 3 : 4, away = pass == 0 ? 48 : pass == 1 ? 32 : 16;
+        for (int c = 2 * kCols; c < C - 2 * kCols; c++)
+            for (int r = 5; r < kRows; r++) {
+                const int b = grid[size_t(r) * size_t(C) + size_t(c)];
+                if (b == bg || !s.solid[size_t(b)]) continue;
+                bool ok = flag(b) == 4;
+                for (int x = c - side; x <= c + side && ok; x++) {
+                    ok = !kept[size_t(x)] && grid[size_t(r) * size_t(C) + size_t(x)] == b;
+                    for (int rr = r - air; rr < r && ok; rr++) ok = grid[size_t(rr) * size_t(C) + size_t(x)] == bg;
+                }
+                for (int k = c / kCols - 1; k <= c / kCols + 1 && ok; k++) {
+                    if (k < 0 || k >= int(lists.size()) || lists[size_t(k)].empty()) continue;
+                    const std::vector<uint8_t>& v = lists[size_t(k)];
+                    const size_t q = plain_at(v);
+                    for (size_t e = q + 1; q < v.size() && e + 3 < v.size() && e < q + 1 + 4 * size_t(v[q]) && ok; e += 4)
+                        ok = std::abs(k * 256 + int(v[e + 2]) - c * 16) >= away;
+                }
+                if (ok) spots.emplace_back(r, c);
+                break;
+            }
+        }
+        if (!spots.empty()) {
+            const auto [r, c] = spots[size_t(gt.range(0, int(spots.size()) - 1))];
+            grid[size_t(r) * size_t(C) + size_t(c)] = 8;
+        }
+        if (std::getenv("AK_ETERNAL_GHOST")) fprintf(stderr, "eternal ghost: seed %u stage %d level %d spots %zu\n", seed, index + 1, level, spots.size());
+    }
     if (!arena || walled) {
         std::vector<int> under(256, 0);
         for (int r = 0; r < kRows; r++)
@@ -6816,6 +7247,19 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
             for (int i = 0; i < kRows * C; i++)
                 if (seen[size_t(i)] && i % C > far_c) far_c = i % C, far_r = i / C;
             if (far_c < 0) break;
+            if (leftward && far_c >= C - kCols) {
+                VMap tv = vm;
+                for (int r = 0; r < kRows; r++) std::reverse(tv.b.begin() + long(r) * C, tv.b.begin() + long(r + 1) * C);
+                int near_c = C, near_r = kRows - 1;
+                for (const bool punch : {true, false}) {
+                    std::vector<uint8_t> tseen, tbroken;
+                    foot_walk(tv, false, false, true, -1, std::min(kRows - 1, (sy + 24) / 16), C - 1 - sx / 16, tseen, tbroken, punch);
+                    for (int i = 0; i < kRows * C; i++)
+                        if (tseen[size_t(i)] && i % C < near_c) near_c = i % C, near_r = i / C;
+                    if (near_c < kCols) break;
+                }
+                if (near_c >= kCols && near_c < C) far_c = C - 1 - near_c, far_r = near_r;
+            }
             bool opened = false;
             if (far_c >= C - kCols) {
                 const std::vector<FootTrap> traps = foot_traps(vm, false, drops, C - kCols, 1);
@@ -7144,7 +7588,9 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
     std::vector<uint8_t> bank(0x4000, 0);
     const uint32_t hs0 = (seed * 0x2c1b3c6du) ^ (uint32_t(index + 3) * 0x297a2d39u);
     const bool flown0 = !arena && !water && !castle && !with_shop && index > 0 && style == 1 && ((hs0 ^ (hs0 >> 11)) & 1);
-    const bool shop_sky = !arena && !water && !castle && with_shop && index > 0 && style == 1;
+    static const bool shop_lane_old = std::getenv("AK_SHOP_LANE_OLD") != nullptr;
+    const bool sells_copter = !shop_lane_old && (level == 6 || level == 10);
+    const bool shop_sky = !arena && !water && !castle && with_shop && index > 0 && (style == 1 || sells_copter);
     if (shop_sky)
         for (int c = 0; c < C - 1; c++)
             for (int r = 0; r <= 2; r++)
@@ -7528,7 +7974,10 @@ bool make_stage(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out,
     }
     const uint32_t hs = (seed * 0x2c1b3c6du) ^ (uint32_t(index + 3) * 0x297a2d39u);
     const bool flown = !arena && !water && !castle && !with_shop && index > 0 && style == 1 && ((hs ^ (hs >> 11)) & 1);
-    if (flown || std::getenv("AK_FLOWN")) rom[size_t(sym::rom_levelSpawnStates) - 1 + size_t(slot)] = 0x09;
+    if (flown || std::getenv("AK_FLOWN")) {
+        rom[size_t(sym::rom_levelSpawnStates) - 1 + size_t(slot)] = 0x09;
+        if (!std::getenv("AK_FLOWN_SONG_OLD")) rom[size_t(sym::rom_levelSongs) - 1 + size_t(slot)] = 0x88;
+    }
     if (!arena && !water && !castle) rom[size_t(sym::rom_levelQuestionMarkBoxIndexes) - 1 + size_t(slot)] = uint8_t(1 + ((hs >> 7) % 3));
 
     if (out) {
@@ -7649,7 +8098,8 @@ void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder
                    !is_ladder(rr - 1, cc);
         };
         auto standc = [&](int rr, int cc) { return floorc(rr, cc) && full(rr - 1, cc) && head(rr - 2, cc); };
-        auto lowc = [&](int rr, int cc) { return floorc(rr, cc) && full(rr - 1, cc); };
+        static const bool no_crawl = std::getenv("AK_CRAWL_OK") == nullptr;
+        auto lowc = [&](int rr, int cc) { return no_crawl ? standc(rr, cc) : floorc(rr, cc) && full(rr - 1, cc); };
         auto rise_col = [&](int cc, int ft, int r_bot) {
             for (int y = ft - 1; y <= r_bot; y++)
                 if (!full(y, cc)) return false;

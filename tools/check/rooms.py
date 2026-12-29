@@ -58,7 +58,8 @@ def main():
             go = ['--state', st, '--poke', f'1:C30C:{x:02x}:2', '--poke', f'1:C30E:{y:02x}:2', '--poke', '1:C301:00:2']
             if keep: go += ['--save-at', f'{keep[1]}:{keep[0]}']
             for c in br: go += ['--poke', f'1:{0xc801 + 2 * c:x}:00:1']
-            for e in range(6, 16): go += ['--poke', f'1:{0xc300 + 32 * e:x}:00:2']
+            for e in range(6, 16):
+                for b in range(32): go += ['--poke', f'1:{0xc300 + 32 * e + b:x}:00:{2 if b == 0 else 1}']
             go += ['--invincible'] if keep and keep[2] else ['--poke', '1:C054:00:2']
             if side in 'LR': go += ['--poke', '1:C31A:01:1', '--press', f'1:{side}:14']
             elif side == 'U': go += ['--poke', '1:C31A:03:2', '--poke', '1:C30F:00:1', '--poke', '2:C312:fc:3', '--poke', '2:C311:00:3', '--poke', '1:C314:00:8']

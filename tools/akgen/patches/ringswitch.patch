@@ -1,0 +1,2 @@
+patch ringswitch
+hook updateShockwave+0x1f ringswitch

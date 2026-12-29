@@ -636,8 +636,7 @@ class Scenes:
         return layer(np.concatenate([row, ground(512, 4, floor or mixc(colour, (0, 0, 0), 0.15))]), horizon - h, fx, 0.0,
                      LAND | 4 | HEAT | SCREEN)
 
-    def far_volcanoes(self, colour, horizon, seed):
-        rng = np.random.default_rng(seed)
+    def far_volcano(self, colour, horizon):
         im = np.array(Image.open(dump_path(self.dump, 7, 280, "bg")).convert("RGBA"))[40:64, 99:125].copy()
         r, g, b = (im[:, :, k].astype(int) for k in range(3))
         green = (g > r) & (g >= 85)
@@ -668,11 +667,11 @@ class Scenes:
                 keep[max(0, xs.min() - 1):xs.max() + 2] = True
                 im[y, on & ~keep] = 0
         im = trim(im)
-        w, h = 512, 72
+        w, h = 1024, 72
         out = np.zeros((h, w, 4), np.uint8)
-        x = int(rng.integers(10, 60))
-        while x < w:
-            sc = float(rng.uniform(1.6, 2.4))
+        x = 205
+        for _ in (0,):
+            sc = 2.4
             vh, vw = int(round(im.shape[0] * sc)), int(round(im.shape[1] * sc))
             m0 = im[:, :, 3] > 0
             lefts = np.array([np.where(r)[0].min() if r.any() else np.nan for r in m0], float)
@@ -702,15 +701,14 @@ class Scenes:
                 for xx in xs:
                     v[yy, xx, :3] = lit if xx < mid - (xs.max() - xs.min()) * 0.15 else dark if xx > mid + 1 else base
                     v[yy, xx, 3] = 255
-            sink = int(rng.integers(0, vh * 2 // 5 + 1))
+            sink = vh // 8
             v = v[:vh - sink]
             m = v[:, :, 3] > 0
             for dx in range(vw):
                 col = v[:, dx]
                 mm = m[:, dx]
                 out[h - (vh - sink):h, (x + dx) % w][mm] = col[mm]
-            x += vw + int(rng.integers(10, 90))
-        return layer(out, horizon - h, 0.05, 0.025, LAND | 4)
+        return layer(out, horizon - h, 0.02, 0.025, LAND | 4)
 
     def far_ridge(self, colour, horizon, seed):
         ps = [silhouette(p, colour) for p in self.hills]
@@ -860,7 +858,7 @@ class Scenes:
         ash = (206, 150, 120)
         namui_sky = layer(sky_bands([(0, (52, 52, 116)), (60, (116, 87, 144)), (110, (172, 116, 130)),
                                      (150, ash), (166, (230, 172, 130)), (224, (230, 172, 130))]), -16, 0.0, 0.03, 1)
-        add(SKY, 6, [namui_sky, self.far_volcanoes(mixc((120, 80, 90), ash, 0.45), H - 2, 61),
+        add(SKY, 6, [namui_sky, self.far_volcano(mixc((120, 80, 90), ash, 0.45), H - 2),
                      self.far_row(self.huts, mixc((230, 190, 110), ash, 0.35), H, 7, 0.14, gap=(16, 60),
                                   ground_colour=mixc((80, 120, 60), ash, 0.4))],
             tint=(1.0, 0.75, 0.6), amount=0.08)
