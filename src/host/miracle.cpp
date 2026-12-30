@@ -4494,10 +4494,25 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 for (uint8_t b : room)
                     if (brick < 0 && solid[size_t(b)] && flg[size_t(b)] == 6) brick = b;
             const int gk = gr * W + gc;
+            static const bool pocket_walk = std::getenv("AK_POCKET_WALK_OLD") == nullptr;
+            std::vector<uint8_t> stood, broke;
+            std::vector<std::vector<std::pair<int, uint8_t>>> let(size_t(R * W));
+            bool did = true;
+            for (int phase = 0; phase < (pocket_walk ? 4 : 1) && did; phase++) {
+            did = false;
+            if (pocket_walk) {
+                VMap vm;
+                vm.R = R * kRows, vm.C = W * kCols, vm.solid = solid, vm.flags = flg, vm.tiles = tiles;
+                vm.b.assign(size_t(vm.R * vm.C), -1);
+                for (int i = 0; i < vm.R * vm.C; i++)
+                    vm.b[size_t(i)] = cb[size_t(i / vm.C / kRows * W + i % vm.C / kCols)][size_t(i / vm.C % kRows * kCols + i % vm.C % kCols)];
+                foot_walk(vm, true, false, false, L == 11 ? 0xe2 : 0x52, kRows + std::min(kRows - 1, (sy0 + 24) / 16), sx0 / 16, stood, broke);
+            }
             for (int k = 0; k < R * W; k++) {
                 if (k == gk || (L == 16 && k == (gr - 1) * W + gc) || shower_at[size_t(k)]) continue;
+                auto cell = [&](int y, int x) { return size_t((k / W * kRows + y) * W * kCols + k % W * kCols + x); };
                 auto at = [&](int y, int x) -> uint8_t& { return cb[size_t(k)][size_t(y * kCols + x)]; };
-                auto open = [&](int y, int x) { const uint8_t b = at(y, x); return !solid[b] || flg[b] >= 6 || b == 2 || b == 3; };
+                auto open = [&](int y, int x) { const uint8_t b = at(y, x); return !solid[b] || (flg[b] >= 6 && (!pocket_walk || broke[cell(y, x)])) || b == 2 || b == 3; };
                 std::vector<int> seen_empty(size_t(kRows * kCols), 0);
                 for (int round = 0; round < 8; round++) {
                     std::vector<int> part = seen_empty, st;
@@ -4522,14 +4537,21 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                         }
                     }
                     if (!any) break;
+                    for (int i = 0; i < (kRows - 1) * kCols && pocket_walk; i++)
+                        if (stood[cell(i / kCols + 1, i % kCols)] && !part[size_t(i)] && open(i / kCols, i % kCols)) fill(i, 1);
                     int pocket = 0;
                     for (int i = 0; i < kRows * kCols && !pocket; i++)
-                        if (!part[size_t(i)] && open(i / kCols, i % kCols) && fill(i, 2) >= 6) pocket = 1;
+                        if (!part[size_t(i)] && open(i / kCols, i % kCols) && [&] {
+                                const int n = fill(i, 2);
+                                bool air = pocket_walk && n >= 3;
+                                for (int q = 0; q < kRows * kCols && air; q++) air = part[size_t(q)] != 2 || at(q / kCols, q % kCols) == bg;
+                                return n >= 6 || air;
+                            }()) pocket = 1;
                         else if (part[size_t(i)] == 2 && !pocket)
                             for (int& q : part)
                                 if (q == 2) q = 3;
                     if (!pocket) break;
-                    bool holds = false;
+                    bool holds = pocket_walk;
                     for (int i = 0; i < kRows * kCols && !holds; i++) {
                         const uint8_t b = at(i / kCols, i % kCols);
                         holds = part[size_t(i)] == 2 && b != bg && (b == 2 || b == 3 || flg[b] >= 6 || flg[b] == 2);
@@ -4548,7 +4570,8 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                         continue;
                     }
                     int by = -1, bx = -1, bw = 0;
-                    for (int y = kRows - 2; y >= 2 && by < 0 && brick >= 0; y--)
+                    did = true;
+                    for (int y = kRows - 2; y >= 2 && by < 0 && brick >= 0 && phase == 0; y--)
                         for (int w = 1; w <= 2 && by < 0; w++)
                             for (int x = 1; x + w < kCols - 0 && by < 0; x++) {
                                 bool ok = x - 1 >= 0 && x + w < kCols;
@@ -4562,17 +4585,126 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                     if (std::getenv("AK_POCKETS")) fprintf(stderr, "pocket: seed %u L%d room %d,%d %s row %d col %d\n", seed, L, k / W, k % W, by < 0 ? "left shut" : "let into at", by, bx);
                     if (by >= 0) {
                         for (int yy = by - 1; yy <= by; yy++)
-                            for (int q = 0; q < bw; q++) at(yy, bx + q) = uint8_t(brick);
+                            for (int q = 0; q < bw; q++) {
+                                let[size_t(k)].push_back({yy * kCols + bx + q, at(yy, bx + q)});
+                                at(yy, bx + q) = uint8_t(brick);
+                                if (pocket_walk) broke[cell(yy, bx + q)] = 1;
+                            }
                         continue;
                     }
+                    for (const auto& q : let[size_t(k)])
+                        if (!broke.empty() && !broke[cell(q.first / kCols, q.first % kCols)]) at(q.first / kCols, q.first % kCols) = q.second;
                     std::vector<uint8_t>& v = lists[size_t(k)];
                     const size_t o = v.empty() ? 0 : plain_at(v);
                     for (int i = o < v.size() ? int(v[o]) - 1 : -1; i >= 0; i--) {
                         const size_t e = o + 1 + 4 * size_t(i);
                         if (e + 3 < v.size() && part[size_t(std::min(kRows - 1, (v[e + 1] + 8) / 16) * kCols + std::min(kCols - 1, (v[e + 2] + 8) / 16))] == 2) v.erase(v.begin() + long(e), v.begin() + long(e + 4)), v[o]--;
                     }
+                    for (bool more = pocket_walk; more;) {
+                        more = false;
+                        for (int i = 0; i < kRows * kCols; i++) {
+                            const int y = i / kCols, x = i % kCols;
+                            const uint8_t b = at(y, x);
+                            if (part[size_t(i)] || !solid[b] || flg[b] < 6 || broke[cell(y, x)]) continue;
+                            if ((y > 0 && part[size_t(i - kCols)] == 2) || (y < kRows - 1 && part[size_t(i + kCols)] == 2) || (x > 0 && part[size_t(i - 1)] == 2) || (x < kCols - 1 && part[size_t(i + 1)] == 2))
+                                part[size_t(i)] = 2, more = true;
+                        }
+                    }
                     for (int i = 0; i < kRows * kCols; i++)
                         if (part[size_t(i)] == 2) at(i / kCols, i % kCols) = uint8_t(wall);
+                }
+            }
+            }
+        }
+        if (dnew && !std::getenv("AK_GAPS_OLD")) {
+            const int MC = W * kCols, MR = R * kRows;
+            const auto walk = [&](std::vector<uint8_t>& sn) {
+                VMap vm;
+                vm.R = MR, vm.C = MC, vm.solid = solid, vm.flags = flg, vm.tiles = tiles;
+                vm.b.assign(size_t(MR * MC), -1);
+                for (int i = 0; i < MR * MC; i++)
+                    vm.b[size_t(i)] = cb[size_t(i / MC / kRows * W + i % MC / kCols)][size_t(i / MC % kRows * kCols + i % MC % kCols)];
+                std::vector<uint8_t> bk;
+                foot_walk(vm, true, false, false, L == 11 ? 0xe2 : 0x52, kRows + std::min(kRows - 1, (sy0 + 24) / 16), sx0 / 16, sn, bk);
+            };
+            std::vector<uint8_t> sn, s2;
+            walk(sn);
+            for (int k = 0; k < R * W; k++) {
+                if (k == gr * W + gc || (L == 16 && k == (gr - 1) * W + gc) || shower_at[size_t(k)] || (pidx[size_t(k)] < 0 && sidek[size_t(k)] == 0)) continue;
+                auto at = [&](int y, int x) -> uint8_t& { return cb[size_t(k)][size_t(y * kCols + x)]; };
+                auto open = [&](int y, int x) { return !solid[at(y, x)] && flg[at(y, x)] != 3; };
+                auto plain = [&](int y, int x) { return solid[at(y, x)] && flg[at(y, x)] == 4; };
+                auto got = [&](const std::vector<uint8_t>& v) {
+                    int n = 0;
+                    for (int y = 0; y < kRows; y++)
+                        for (int x = 0; x < kCols; x++) n += v[size_t((k / W * kRows + y) * MC + k % W * kCols + x)] != 0;
+                    return n;
+                };
+                int miss = 0;
+                for (int y = 2; y < kRows; y++)
+                    for (int x = 1; x < kCols - 1; x++)
+                        miss += plain(y, x) && open(y - 1, x) && open(y - 2, x) && !sn[size_t((k / W * kRows + y) * MC + k % W * kCols + x)];
+                if (miss < 2) continue;
+                for (int y = kRows - 2; y >= 2; y--)
+                    for (int x = 1; x < kCols - 1; x++) {
+                        if (!open(y, x) || !plain(y - 1, x) || !plain(y + 1, x) || !open(y, x - 1) || !open(y, x + 1)) continue;
+                        const bool low = y + 2 < kRows && plain(y + 2, x);
+                        uint8_t& b = at(low ? y + 1 : y - 1, x);
+                        const uint8_t was = b;
+                        b = uint8_t(bg);
+                        walk(s2);
+                        if (got(s2) >= got(sn) + 2) {
+                            sn = s2;
+                            if (std::getenv("AK_POCKETS")) fprintf(stderr, "gap: seed %u L%d room %d,%d opened at row %d col %d\n", seed, L, k / W, k % W, y, x);
+                        } else {
+                            b = was;
+                        }
+                    }
+                auto local = [&](int r0, int c0, std::vector<uint8_t>& v) {
+                    VMap vm;
+                    vm.R = kRows, vm.C = kCols, vm.solid = solid, vm.flags = flg, vm.tiles = tiles;
+                    vm.b.assign(cb[size_t(k)].begin(), cb[size_t(k)].end());
+                    std::vector<uint8_t> bk;
+                    foot_walk(vm, true, false, false, L == 11 ? 0xe2 : 0x52, r0, c0, v, bk);
+                    return int(std::count_if(v.begin(), v.end(), [](uint8_t q) { return q != 0; }));
+                };
+                auto left_out = [&](const std::vector<uint8_t>& v) {
+                    int n = 0;
+                    for (int y = 2; y < kRows; y++)
+                        for (int x = 1; x < kCols - 1; x++) n += plain(y, x) && open(y - 1, x) && open(y - 2, x) && !v[size_t(y * kCols + x)];
+                    return n;
+                };
+                int from = -1, across = 0;
+                for (int i = 0; i < kRows * kCols; i++)
+                    if (sn[size_t((k / W * kRows + i / kCols) * MC + k % W * kCols + i % kCols)]) from = i;
+                for (int x = 3; x < kCols - 3; x++) across += open(kRows - 1, x);
+                if (from < 0 || across >= 8) continue;
+                std::vector<uint8_t> v0, v1, v2;
+                const int n0 = local(from / kCols, from % kCols, v0), out0 = left_out(v0);
+                if (out0 < 4 || !v0[size_t(from)]) continue;
+                int best = -1, most = std::max(3, out0 / 2) - 1;
+                for (int y = kRows - 2; y >= 4; y--)
+                    for (int x = 1; x < kCols - 1; x++) {
+                        if (!plain(y, x) || (!open(y, x - 1) && !open(y, x + 1) && !open(y - 1, x) && !open(y + 1, x))) continue;
+                        uint8_t& b = at(y, x);
+                        const uint8_t was = b;
+                        b = uint8_t(bg);
+                        const int more = local(from / kCols, from % kCols, v1) - n0;
+                        bool back = more > most;
+                        for (int i = 0; i < kRows * kCols && back; i++)
+                            if (v1[size_t(i)] && !v0[size_t(i)]) local(i / kCols, i % kCols, v2), back = v2[size_t(from)] != 0;
+                        if (back) best = y * kCols + x, most = more;
+                        b = was;
+                    }
+                if (best < 0) continue;
+                const uint8_t was = at(best / kCols, best % kCols);
+                at(best / kCols, best % kCols) = uint8_t(bg);
+                walk(s2);
+                if (got(s2) > got(sn)) {
+                    sn = s2;
+                    if (std::getenv("AK_POCKETS")) fprintf(stderr, "way in: seed %u L%d room %d,%d opened at row %d col %d\n", seed, L, k / W, k % W, best / kCols, best % kCols);
+                } else {
+                    at(best / kCols, best % kCols) = was;
                 }
             }
         }
@@ -4828,6 +4960,25 @@ bool make_castle(std::vector<uint8_t>& rom, uint32_t seed, int index, Stage* out
                 cb[k] = cb0[k], lists[k] = lists0[k], changed[k] = 0, back++;
             }
             if (std::getenv("AK_CASTLE_HARD")) fprintf(stderr, "castle harder: seed %u stage %d L%d rooms %d, spikes short %d, creatures short %d, rooms put back %d\n", seed, index + 1, L, all, need_sp, need_cr, back);
+        }
+        if (std::getenv("AK_CASTLE_REACH")) {
+            const int MR = R * kRows, MC = W * kCols;
+            VMap vm;
+            vm.R = MR, vm.C = MC, vm.solid = solid, vm.flags = flg, vm.tiles = tiles;
+            vm.b.assign(size_t(MR * MC), -1);
+            for (int i = 0; i < MR * MC; i++)
+                vm.b[size_t(i)] = cb[size_t(i / MC / kRows * W + i % MC / kCols)][size_t(i / MC % kRows * kCols + i % MC % kCols)];
+            std::vector<uint8_t> sn, bk;
+            foot_walk(vm, true, false, false, L == 11 ? 0xe2 : 0x52, kRows + std::min(kRows - 1, (sy0 + 24) / 16), sx0 / 16, sn, bk);
+            for (int k = 0; k < R * W; k++) {
+                fprintf(stderr, "reach %u %d %d %d %d %d %d ", seed, index + 1, L, k / W, k % W, pidx[size_t(k)], sidek[size_t(k)]);
+                for (int i = 0; i < kRows * kCols; i++) {
+                    const size_t g = size_t((k / W * kRows + i / kCols) * MC + k % W * kCols + i % kCols);
+                    const int b = vm.b[g];
+                    fprintf(stderr, "%c%c", b == (L == 11 ? 0xe2 : 0x52) ? 'H' : solid[size_t(b)] ? "##?^#Gbo"[flg[size_t(b)]] : b == bg ? '.' : "::?^::bo"[flg[size_t(b)]], sn[g] ? '1' : '0');
+                }
+                fprintf(stderr, "\n");
+            }
         }
         if (std::getenv("AK_CASTLE_SIDES"))
             { fprintf(stderr, "castle sides L%d seed %u: %zu\n", L, seed, sides.size()); for (const auto& q : sides) fprintf(stderr, "castle side %d %d%s\n", q.second, q.first, sidek[size_t(q.first * W + q.second)] == 1 ? " end" : ""); }
@@ -8274,9 +8425,11 @@ void foot_walk(const VMap& m, bool castle, bool shaft, bool leftward, int ladder
             if (dy < 0 && dx <= std::min(7, 2 + k)) {
                 bool ok = true;
                 int f = r0;
+                static const bool fall_old = std::getenv("AK_WALK_FALL_OLD") != nullptr;
                 for (int i = 1; i < dx && ok; i++) {
+                    const int was = f;
                     f = r0 + (k * i) / dx;
-                    ok = rise_col(c0 + i * s, f, f - 1);
+                    ok = rise_col(c0 + i * s, fall_old ? f : was, f - 1);
                 }
                 if (ok && rise_col(c2, f, r2 - 1)) return true;
             }
